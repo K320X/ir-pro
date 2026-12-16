@@ -56,7 +56,7 @@ def _label(settings, spanish):
     return " · ".join(parts), icon
 
 
-def _slug(name):
+def entity_slug(name):
     name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
     return re.sub("[^a-z0-9]+", "_", name.lower()).strip("_")
 
@@ -72,7 +72,7 @@ def buttons(emitter, device, language, registered):
         return
     captured = {record_configuration_key(row) for row in studio["savedStates"]
                 if row.get("intent", "on") == "on" and row.get("signal")}
-    prefix = _slug(emitter["name"] + " " + device["name"])[:160].rstrip("_") or "ir_pro"
+    prefix = entity_slug(emitter["name"] + " " + device["name"])[:160].rstrip("_") or "ir_pro"
     for settings in _targets(studio):
         # Dry and fan ignore the prepared temperature when comparing saved states.
         fields = guided.CLIMATE if settings["power"] else ["power"]
@@ -87,5 +87,5 @@ def buttons(emitter, device, language, registered):
         yield {
             "key": key, "type": "button",
             "device_id": device["id"], "name": name, "icon": icon,
-            "entity": f"button.{prefix}_{_slug(name)}", "settings": settings,
+            "entity": f"button.{prefix}_{entity_slug(name)}", "settings": settings,
         }

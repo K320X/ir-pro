@@ -133,7 +133,7 @@ class GuidedTests(unittest.IsolatedAsyncioTestCase):
             entity = button.entity_id
             self.assertNotIn(entity, self.hass.er.entities)
             self.hass.er.entities[entity] = SimpleNamespace(
-                id=uuid4().hex, entity_id=entity, unique_id=button.key, disabled_by=None,
+                id=uuid4().hex, entity_id=entity, unique_id=button.key, disabled_by=None, device_id=None,
                 config_entry_id="entry", platform="ir_pro", domain="button",
             )
 
@@ -296,27 +296,43 @@ class GuidedTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.hass.er.async_get(original_id).platform, "other")
         self.assertEqual(self.hass.services.calls, [])
 
-    async def test_complete_remote_reuses_18_captures_and_checks_every_generated_command(self):
+    async def prepare_full_remote(self):
         # A synthetic remote with a full temperature series and three other keys.
         model = deepcopy(self.initial)
         device = model["emitters"][0]["devices"][0]
         studio = get_studio(model)
+        studio["savedStates"][0]["createdAt"] = "2026-01-01T10:00:00.000Z"
+        labels = backend_module("presets")
+        captures = {"ir_pro_command": lg.encode(lg.climate_word(studio["savedStates"][0]["settings"], "on", options()))}
+        get_function(model)["name"] = labels._label(studio["savedStates"][0]["settings"], True)[0]
         for index, target in enumerate([
             *[dict(power=True, mode="heat", temperature=t, fan="speed_5") for t in range(16, 31)],
             dict(power=True, mode="cool", temperature=22, fan="low"), dict(power=False),
         ]):
             fn, saved = deepcopy(device["functions"][0]), deepcopy(studio["savedStates"][0])
-            fn.update(key=f"historical_{index}", entity=f"button.historical_{index}")
-            saved.update(id=fn["key"], settings=target)
+            ref, command = uuid4().hex, f"capture_{index}"
+            fn.update(key=f"historical_{index}", entity=f"button.historical_{index}", signal_refs={"press": ref},
+                      name=labels._label(target, True)[0])
+            self.manager.signals[ref] = signal_fixture(function_key=fn["key"], command=command, captured=True)
+            captures[command] = lg.encode(lg.climate_word(target, "on" if target["power"] else "off", options()))
+            saved.update(id=fn["key"], settings=target, createdAt=f"2026-01-01T10:01:{index:02}.000Z")
             if not target["power"]:
                 saved["controlled_fields"] = ["power"]
             device["functions"].append(fn)
             studio["savedStates"].append(saved)
             device["layout"]["rows"].append(dict(id=f"row_{index}", columns=1, height=2, cells=[fn["key"]]))
+        self.path.write_text(json.dumps({"data": {
+            "ir_pro_" + DEVICE: self.codes, "ir_pro_test": captures
+        }}), encoding="utf-8")
         await self.manager.async_save_model(model, 1)
         await self.install_buttons()
         previous = {e.unique_id: e.entity_id for e in self.hass.er.entities.values()}
         await self.manager.async_guided(DEVICE, 2, "apply", options(), self.refs, "lg2", "es")
+        return previous
+
+    async def test_complete_remote_reuses_18_captures_and_checks_every_generated_command(self):
+        previous = await self.prepare_full_remote()
+        studio = get_studio(self.manager.model)
         rows = await self.install_buttons()
         self.assertEqual(len(rows), 265)
         self.assertTrue(all(r["settings"]["power"] for r in rows))
@@ -333,6 +349,238 @@ class GuidedTests(unittest.IsolatedAsyncioTestCase):
             words.add(word)
         self.assertEqual(len(words), 265)
         self.assertEqual(len(get_studio(self.manager.model)["savedStates"]), 18)
+
+    async def add_emitter(self, slug="atico"):
+        other = deepcopy(self.hass.er.async_get(SOURCE))
+        other.id, other.entity_id = uuid4().hex, "remote.ir_" + slug
+        other.unique_id, other.device_id = other.id[:12], uuid4().hex
+        self.hass.er.entities[other.entity_id] = other
+        self.hass.states.values[other.entity_id] = deepcopy(self.hass.states.get("remote.ir_salon"))
+        model = deepcopy(self.manager.model)
+        emitter = dict(id=uuid4().hex, name="IR " + slug, devices=[], sourceId=other.id, model="Broadlink")
+        model["emitters"].append(emitter)
+        await self.manager.async_save_model(model, self.manager.revision)
+        return emitter
+
+    async def test_duplicate_full_guide_across_rooms_and_duplicate_the_copy(self):
+        await self.prepare_full_remote()
+        target = await self.add_emitter()
+        m = self.manager
+        original = deepcopy(m.model["emitters"][0]["devices"][0])
+        before_file = self.path.read_bytes()
+        wire = await m.async_duplicate(DEVICE, target["id"], "Split ático", m.revision)
+        self.assertEqual(self.path.read_bytes(), before_file)
+        self.assertNotIn("b64:", json.dumps(wire))
+        self.assertEqual(m.model["emitters"][0]["devices"][0], original)
+        clone = m.model["emitters"][1]["devices"][0]
+        self.assertNotEqual(clone["id"], original["id"])
+        self.assertTrue(set(f["key"] for f in original["functions"]).isdisjoint(f["key"] for f in clone["functions"]))
+        copied = clone["studio"]
+        self.assertEqual(len(copied["savedStates"]), 18)
+        self.assertEqual(len(copied["guide"]["refs"]), 15)
+        self.assertTrue(set(self.refs).isdisjoint(copied["guide"]["refs"]))
+        self.assertNotIn("refs", wire["model"]["emitters"][1]["devices"][0]["studio"]["guide"])
+        self.assertEqual(wire["model"]["emitters"][1]["devices"][0]["studio"]["guide"]["generatedCount"], 265)
+        self.assertTrue(all(m.function_available(f["key"]) for f in clone["functions"]))
+        self.assertTrue(all(row["signal"] for row in copied["savedStates"]))
+        rows = (await m.async_state_entities(clone["id"]))["rows"]
+        self.assertEqual(len(rows), 265)
+        self.assertEqual([r["settings"] for r in rows], [r["settings"] for r in (await m.async_state_entities(DEVICE))["rows"]])
+        all_states = rows + copied["savedStates"]
+        self.assertEqual(len({r["entity"] for r in all_states}), 283)
+        self.assertTrue(all(r["entity"].startswith("button.ir_atico_split_atico_") for r in all_states))
+        self.assertTrue(all(self.hass.er.async_get(r["entity"]).unique_id == r["id"] for r in all_states))
+        self.assertTrue(all(m.signals[r]["device_id"] == clone["id"] and m.signals[r]["source_id"] == target["sourceId"]
+                            for r in copied["guide"]["refs"]))
+        self.assertEqual(self.hass.services.calls, [])
+        # Exercise every manual, generated and exact sample route using only the service fake.
+        for item in all_states:
+            await asyncio.sleep(0)
+            await m.async_press(item["id"])
+            sent = self.hass.services.calls[-1][2]
+            self.assertEqual(sent["entity_id"], "remote.ir_atico")
+            self.assertEqual(sent["device"], "ir_pro_" + clone["id"])
+            self.assertEqual(lg.decode(sent["command"][4:]), lg.climate_word(
+                item["settings"], "on" if item["settings"]["power"] else "off", options()))
+        self.assertEqual(len(self.hass.services.calls), 283)
+        self.assertEqual(m.model["emitters"][0]["devices"][0], original)
+        for i, child in enumerate(copied["rows"][1]["cells"][2]["independentActions"]):
+            await m.async_press(child["id"])
+            sent = self.hass.services.calls[-1][2]
+            self.assertEqual(sent["entity_id"], "remote.ir_atico")
+            self.assertEqual(sent["command"], "b64:" + lg.encode(WORDS[6+i]))
+        self.hass.services.calls.clear()
+        # Clear the original, save the copy through the public envelope, and restart.
+        model = m.envelope()["model"]
+        model["emitters"][0]["devices"].clear()
+        await m.async_save_model(model, m.revision)
+        self.path.unlink()
+        self.manager = self.manager_class(self.hass, m.entry)
+        m = self.manager
+        await m.async_load()
+        await self.install_copy_buttons()
+        target2 = await self.add_emitter("estudio")
+        result = await m.async_duplicate(clone["id"], target2["id"], "Aire", m.revision)
+        second = result["model"]["emitters"][2]["devices"][0]
+        self.assertEqual(second["studio"]["guide"]["generatedCount"], 265)
+        self.assertEqual(self.hass.services.calls, [])
+        await m.async_press(second["studio"]["savedStates"][-1]["id"])
+        self.assertEqual(self.hass.services.calls[-1][2]["entity_id"], "remote.ir_estudio")
+        self.assertEqual(self.hass.services.calls[-1][2]["command"], "b64:" + lg.encode(lg.OFF))
+
+    async def install_copy_buttons(self):
+        await self.manager.async_register_platform("button", self.register_buttons, self.make_button)
+
+    async def test_copied_switch_has_two_separate_recordings_and_its_own_state(self):
+        from tests.helpers import model_fixture
+        model = model_fixture()
+        fn = get_function(model)
+        fn.update(type="switch", entity="switch.test_power", signal_refs={"on": self.refs[0], "off": self.refs[-1]})
+        for side, ref in fn["signal_refs"].items():
+            self.manager.signals[ref].update(signal=side, function_key=FUNCTION)
+        self.manager.model = {"version": 2, "emitters": []}
+        await self.manager.async_save_model(model, self.manager.revision)
+        target = await self.add_emitter()
+        m = self.manager
+        await m.async_press(FUNCTION, True)
+        self.hass.services.calls.clear()
+        wire = await m.async_duplicate(DEVICE, target["id"], "Televisor", m.revision)
+        other = wire["model"]["emitters"][1]["devices"][0]["functions"][0]
+        self.assertEqual(other["entity"], "switch.ir_atico_televisor_encender")
+        self.assertTrue(get_function(m.model)["on"])
+        self.assertIsNone(other["on"])
+        self.assertEqual(self.hass.services.calls, [])
+        for side, word in [(True, WORDS[0]), (False, WORDS[-1])]:
+            await m.async_press(other["key"], side)
+            call = self.hass.services.calls[-1][2]
+            self.assertEqual(call["entity_id"], "remote.ir_atico")
+            self.assertEqual(call["command"], "b64:" + lg.encode(word))
+        self.assertTrue(get_function(m.model)["on"])
+        self.assertEqual(len(self.hass.services.calls), 2)
+
+    async def test_paused_or_partial_guide_is_never_promoted_by_a_copy(self):
+        self.refs[1], self.refs[2] = self.refs[2], self.refs[1]
+        await self.run_guide("apply", "manual")
+        await self.manager.async_guided(DEVICE, 2, "disable")
+        target = await self.add_emitter()
+        doc = json.loads(self.path.read_text(encoding="utf-8"))
+        doc["data"]["ir_pro_test"] = {"ir_pro_command": lg.encode(WORDS[0])}
+        self.path.write_text(json.dumps(doc), encoding="utf-8")
+        m = self.manager
+        result = await m.async_duplicate(DEVICE, target["id"], "Remote", m.revision)
+        copied = result["model"]["emitters"][1]["devices"][0]
+        guide = copied["studio"]["guide"]
+        self.assertEqual(guide["protocol"], "manual")
+        self.assertFalse(guide["enabled"])
+        self.assertEqual(guide["blocked"], get_studio(m.model)["guide"]["blocked"])
+        self.assertEqual(guide["generatedCount"], 0)
+        self.assertEqual(self.hass.services.calls, [])
+
+    async def test_duplicate_on_same_emitter_rebinds_exact_samples_and_resolves_collisions(self):
+        await self.run_guide("apply", "lg2")
+        await self.install_buttons()
+        original = self.manager.model["emitters"][0]
+        self.path.unlink()
+        result = await self.manager.async_duplicate(DEVICE, original["id"], "Split salón", 2)
+        cloned = result["model"]["emitters"][0]["devices"][1]
+        rows = (await self.manager.async_state_entities(cloned["id"]))["rows"]
+        self.assertEqual(len(rows), 282)
+        self.assertTrue(all(r["entity"].endswith("_2") for r in rows))
+        self.assertEqual(self.hass.services.calls, [])
+        row = next(r for r in rows if not r["settings"]["power"])
+        await self.manager.async_press(row["id"])
+        self.assertEqual(self.hass.services.calls[-1][2]["command"], self.manager.signals[self.refs[-1]]["command"])
+        self.assertEqual(self.hass.services.calls[-1][2]["entity_id"], "remote.ir_salon")
+
+    async def test_failed_duplicate_is_atomic_and_never_promotes_foreign_signals(self):
+        await self.prepare_full_remote()
+        other = await self.add_emitter()
+        m = self.manager
+        before = deepcopy(self.hass.storage)
+        revision = m.revision
+        for emitter, name, rev in [(other["id"], "Split", revision-1), ("wrong", "Split", revision),
+                                   (other["id"], " ", revision), (other["id"], "Split", revision)]:
+            self.hass.fail_save = True
+            with self.assertRaises(error):
+                await m.async_duplicate(DEVICE, emitter, name, rev)
+            self.assertEqual(self.hass.storage, before)
+            self.assertEqual(m.revision, revision)
+            self.assertEqual(m.model["emitters"][1]["devices"], [])
+        self.hass.fail_save = False
+        doc = json.loads(self.path.read_text(encoding="utf-8"))
+        for bad in (None, "!", [], b64encode(b"\xb2\x00\x02\x00\x01\x02").decode(), lg.encode(lg.OFF)[:-8]):
+            doc["data"]["ir_pro_test"]["ir_pro_command"] = bad
+            self.path.write_text(json.dumps(doc), encoding="utf-8")
+            with self.assertRaises(error) as failure:
+                await m.async_duplicate(DEVICE, other["id"], "Split", revision)
+            self.assertEqual(failure.exception.translation_key, "incomplete_copy")
+            self.assertEqual(self.hass.storage, before)
+            self.assertEqual(m.signals, before["ir_pro"]["signals"])
+        self.assertEqual(self.hass.services.calls, [])
+
+    async def test_migrate_only_unambiguous_legacy_copies_and_keep_all_existing_ids(self):
+        await self.prepare_full_remote()
+        target = await self.add_emitter()
+        m = self.manager
+        stored = deepcopy(self.hass.storage["ir_pro"])
+        stored.pop("complete_copies")
+        source, room = stored["model"]["emitters"]
+        orig = source["devices"][0]
+        clone = backend_module("duplication").new_device(stored["model"], room, orig, "Split ático", [])
+        room["devices"].append(clone)
+        del clone["studio"]["guide"]
+        clone["studio"]["state"]["temperature"] = 27
+        for fn in clone["functions"]:
+            fn.update(signal_refs={}, signals={})
+        backend_module("studio").sync_studio(clone["studio"], clone["functions"])
+        identities = [(f["key"], f["entity"]) for f in clone["functions"]]
+        for reason in ("different", "edited", "own", "ambiguous", "modern", "unreadable", "write_error"):
+            candidate = deepcopy(stored)
+            source2, room2 = candidate["model"]["emitters"]
+            test = room2["devices"][0]
+            if reason == "different":
+                test["studio"]["savedStates"][0]["createdAt"] = "another"
+            elif reason == "edited":
+                test["studio"]["rows"][1]["height"] = 1
+            elif reason == "own":
+                candidate["signals"]["new"] = signal_fixture(device_id=test["id"], source_id=target["sourceId"])
+            elif reason == "ambiguous":
+                second = backend_module("duplication").new_device(candidate["model"], source2, orig, "Segundo", [])
+                source2["devices"].append(second)
+            elif reason == "modern":
+                candidate["complete_copies"] = True
+            elif reason == "unreadable":
+                self.path.rename(self.path.with_suffix(".missing"))
+            else:
+                self.hass.fail_save = True
+            self.hass.storage["ir_pro"] = deepcopy(candidate)
+            restored = self.manager_class(self.hass, m.entry)
+            if reason in ("unreadable", "write_error"):
+                with self.assertLogs(self.manager_class.__module__, level="WARNING"):
+                    await restored.async_load()
+            else:
+                await restored.async_load()
+            self.assertNotIn("guide", restored.model["emitters"][1]["devices"][0]["studio"], reason)
+            self.assertEqual(self.hass.storage["ir_pro"], candidate)
+            if reason == "unreadable":
+                self.path.with_suffix(".missing").rename(self.path)
+        self.hass.storage["ir_pro"] = deepcopy(stored)
+        self.manager = self.manager_class(self.hass, m.entry)
+        await self.manager.async_load()
+        await self.install_copy_buttons()
+        upgraded = self.manager.model["emitters"][1]["devices"][0]
+        self.assertEqual(identities, [(f["key"], f["entity"]) for f in upgraded["functions"]])
+        self.assertEqual(upgraded["studio"]["state"]["temperature"], 27)
+        self.assertEqual(upgraded["studio"]["guide"]["protocol"], "lg2")
+        self.assertEqual(len((await self.manager.async_state_entities(upgraded["id"]))["rows"]), 265)
+        self.assertEqual(self.manager.revision, stored["revision"]+1)
+        self.assertEqual(self.manager.model["emitters"][0]["devices"][0], orig)
+        self.assertEqual(self.hass.services.calls, [])
+        self.assertTrue(self.hass.storage["ir_pro"]["complete_copies"])
+        restored = self.manager_class(self.hass, m.entry)
+        await restored.async_load()
+        self.assertEqual(self.manager.revision, restored.revision)
+        self.assertEqual(self.manager.model, restored.model)
 
     async def test_missing_manual_signal_and_other_profile_sizes(self):
         await self.run_guide("apply", "lg2")

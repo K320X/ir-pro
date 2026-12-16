@@ -12,6 +12,9 @@
     }
   },
   "exceptions": {
+    "incomplete_copy": {
+      "message": "No se han podido leer todas las señales del mando original. No se ha creado una copia parcial."
+    },
     "operation_failed": {
       "message": "No se ha podido completar la operación."
     },

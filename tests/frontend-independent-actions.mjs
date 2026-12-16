@@ -143,22 +143,32 @@ const beforeOpen=JSON.stringify(folder);vm.runInContext(extract('openGroup')+'\n
 assert.equal(JSON.stringify(folder),beforeOpen);assert.equal(executed,0);assert.equal(closed,0);assert.match(modalHTML,/Sin señal/);assert.match(modalHTML,/ disabled/);
 controls[0].click();assert.equal(executed,1);assert.equal(closed,1);
 
-// Execute the actual duplication flow for both source choices. New option IDs
-// and entity proposals never alter the original. A different IR clears captures.
-const origin={id:'origin',sourceId:'source-a',devices:[device]},sameSource={id:'same',sourceId:'source-a',devices:[]},otherSource={id:'other',sourceId:'source-b',devices:[]};
-let duplicateRun,destination='other';
-const duplication={model:{emitters:[origin,sameSource,otherSource]},emitterFor:()=>origin,uid:randomUUID,copy:structuredClone,esc:String,field:()=>'',selectOptions:()=>'',glyph:()=>'',showModal(title,html,buttons){duplicateRun=buttons.at(-1).run;},$:selector=>({value:selector==='#duplicate-name'?'Otra habitación':destination}),persist:async()=>true,closeModal(){},render(){},toast(){},formError(message){throw new Error(message);}};
+// Copying is a single revision-checked operation. Never post signal codes,
+// client-owned profile data or an incomplete layout-only copy via save.
+const origin={id:'origin',sourceId:'source-a',devices:[device]},otherSource={id:'other',sourceId:'source-b',devices:[]};
+let duplicateRun,destination='other',failCopy=false,copyError=null;
+const duplicationCalls=[],originalDevice=JSON.stringify(device);
+const duplication={model:{emitters:[origin,otherSource]},emitterFor:()=>origin,copy:structuredClone,field:()=>'',selectOptions:()=>'',
+  showModal(title,html,buttons){assert.ok(html.includes('todos los estados'));duplicateRun=buttons.at(-1).run;},
+  $:selector=>({value:selector==='#duplicate-name'?' Otra habitación ':destination}),closeModal(){},render(){},toast(){},
+  formError(error){copyError=error;},queueRequest:fn=>fn(),modalAbort:new AbortController(),disposed:false,revision:6,catalog:[],
+  validateDevice(){},importModel:wire=>wire,api:{async call(action,payload){
+    duplicationCalls.push([action,structuredClone(payload)]);
+    if(failCopy)throw new Error('incomplete_copy');
+    return {revision:payload.expected_revision+1,model:{emitters:[origin,{...otherSource,devices:[{guide:{generatedCount:265}}]}]}};
+  }}};
 vm.createContext(withLocale(duplication));vm.runInContext(extract('duplicateDevice'),duplication);duplication.d=device;
-const originalDevice=JSON.stringify(device);
+for(const emitter_id of ['other','origin']){
+  destination=emitter_id;
+  const expected_revision=duplication.revision;
+  vm.runInContext('duplicateDevice(d)',duplication);await duplicateRun();
+  assert.deepEqual(duplicationCalls.at(-1),['duplicate',{device_id:device.id,emitter_id,name:'Otra habitación',expected_revision}]);
+  assert.equal(duplication.model.emitters[1].devices[0].guide.generatedCount,265);
+  assert.equal(duplication.revision,expected_revision+1);
+}
+const beforeFailure=structuredClone(duplication.model);failCopy=true;
 vm.runInContext('duplicateDevice(d)',duplication);await duplicateRun();
-const other=otherSource.devices[0],otherActions=other.rows[0].cells[0].independentActions;
-assert.equal(otherActions.length,14);assert.ok(otherActions.every(node=>!folder.independentActions.some(original=>original.id===node.id)));
-assert.ok(otherActions.every(node=>!node.entity&&Object.keys(node.signal_refs).length===0&&Object.keys(node.signals).length===0));
-assert.deepEqual(Array.from(otherActions,independentStateEffect),Array.from(folder.independentActions,independentStateEffect));
-destination='same';vm.runInContext('duplicateDevice(d)',duplication);await duplicateRun();
-const sameActions=sameSource.devices[0].rows[0].cells[0].independentActions;
-assert.ok(sameActions.every(node=>!node.entity&&!folder.independentActions.some(original=>original.id===node.id)));
-assert.equal(sameActions.find(node=>node.state_effect.fan==='auto').signal_refs.press,'captured-fan-auto');
+assert.equal(copyError.message,'incomplete_copy');assert.deepEqual(structuredClone(duplication.model),beforeFailure);
 assert.equal(JSON.stringify(device),originalDevice);
 console.log('Independent folders: stable option identities, hidden capacity/mode retention, canonical roundtrip, safe press effects and no opening side effects passed.');
 

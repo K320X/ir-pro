@@ -31,6 +31,7 @@ class WebSocketTests(unittest.IsolatedAsyncioTestCase):
         self.manager = SimpleNamespace(
             envelope=Mock(return_value={"revision": 1}),
             async_state_entities=AsyncMock(return_value={"rows": []}),
+            async_duplicate=AsyncMock(return_value={"revision": 2}),
             async_save_model=AsyncMock(return_value={"revision": 2}),
             async_learn=AsyncMock(return_value={"signal_ref": "reference", "learned": True, "needs_test": False}),
             async_test_signal=AsyncMock(return_value={"status": "sent_unconfirmed"}),
@@ -51,6 +52,7 @@ class WebSocketTests(unittest.IsolatedAsyncioTestCase):
 
     def commands(self):
         return [
+            (self.websocket.ws_duplicate, {"device_id": "remote", "emitter_id": "emitter", "name": "Room", "expected_revision": 1}, "async_duplicate"),
             (self.websocket.ws_save, {"model": {}, "expected_revision": 0}, "async_save_model"),
             (self.websocket.ws_learn, {"source_id": "source", "device_id": "device", "function_key": "function", "signal": "press"}, "async_learn"),
             (self.websocket.ws_test_signal, {"signal_ref": "reference"}, "async_test_signal"),

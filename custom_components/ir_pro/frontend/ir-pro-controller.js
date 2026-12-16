@@ -1,10 +1,10 @@
-import {openGuide,guideActive,guideStatus,limitTarget} from './ir-pro-guided.js?v=1.2.0';
-import {icon} from './ir-pro-icons.js?v=1.2.0';
-import {importModel,exportModel,reconcileCanonical,independentStateEffect,linkedActionEffect,actionStateField,controlledStateFields,recordStateFields,projectState,scopedStateKey,stateRecordMatches,findSavedState} from './ir-pro-model.js?v=1.2.0';
-import {mountIconPickers} from './ir-pro-pickers.js?v=1.2.0';
-import {createModalScrollLock} from './ir-pro-modal-scroll.js?v=1.2.0';
-import {createControlEditor,controlNeedsState} from './ir-pro-editing.js?v=1.2.0';
-import {createI18n} from './ir-pro-i18n.js?v=1.2.0';
+import {openGuide,guideActive,guideStatus,limitTarget} from './ir-pro-guided.js?v=1.2.1';
+import {icon} from './ir-pro-icons.js?v=1.2.1';
+import {importModel,exportModel,reconcileCanonical,independentStateEffect,linkedActionEffect,actionStateField,controlledStateFields,recordStateFields,projectState,scopedStateKey,stateRecordMatches,findSavedState} from './ir-pro-model.js?v=1.2.1';
+import {mountIconPickers} from './ir-pro-pickers.js?v=1.2.1';
+import {createModalScrollLock} from './ir-pro-modal-scroll.js?v=1.2.1';
+import {createControlEditor,controlNeedsState} from './ir-pro-editing.js?v=1.2.1';
+import {createI18n} from './ir-pro-i18n.js?v=1.2.1';
 export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n('es')) {
   const scope=root.getRootNode(),lifecycle=new AbortController();
   let disposed=false,catalog=initial.catalog||[],revision=initial.revision||0,saveQueue=Promise.resolve(true),saveFailed=false,actionError='',signalBusy=false,independentSending=false,operation=0,pendingSaves=0,unsubscribe=null,lastAmbientSnapshot='',deferredEnvelope=null,scrollGeneration=0,inputGeneration=0,lastRenderedRoute='';
@@ -928,13 +928,18 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
   }
   function duplicateDevice(d) {
     const source=emitterFor(d.id);
-    showModal('Duplicar dispositivo',field('Nombre del nuevo dispositivo','<input id="duplicate-name" maxlength="70" value="'+esc(t('{name} copia',{name:d.name}))+'">')+field('Emisor de destino','<select id="duplicate-emitter">'+selectOptions(model.emitters.map(emitter=>({value:emitter.id,name:emitter.name})),source.id,false)+'</select>')+("<p class=\"small muted\">"+h("Se crearán entidades nuevas. El original conservará sus identificadores y automatizaciones. En otro emisor tendrás que aprender de nuevo las señales.")+"</p><p id=\"form-error\" class=\"warning\" hidden></p>"),[{label:'Cancelar'},{label:'Crear duplicado',className:'primary',run:async()=>{
+    showModal('Duplicar dispositivo',field('Nombre del nuevo dispositivo','<input id="duplicate-name" maxlength="70" value="'+esc(t('{name} copia',{name:d.name}))+'">')+field('Emisor de destino','<select id="duplicate-emitter">'+selectOptions(model.emitters.map(emitter=>({value:emitter.id,name:emitter.name})),source.id,false)+'</select>')+("<p class=\"small muted\">"+h("Se copiarán los ajustes, las señales y todos los estados. Las nuevas entidades usarán el nombre del emisor y del mando de destino.")+"</p><p id=\"form-error\" class=\"warning\" hidden></p>"),[{label:'Cancelar'},{label:'Crear duplicado',className:'primary',run:async()=>{
       const name=$('#duplicate-name').value.trim(),destination=model.emitters.find(emitter=>emitter.id===$('#duplicate-emitter').value);if(!name||!destination){formError('Escribe un nombre y selecciona un emisor.');return;}
-      const next=copy(d),same=destination.sourceId===source.sourceId;next.id=uid();next.name=name;next._functions=[];delete next.guide;
-      const rewrite=node=>{if(!node)return;const legacySwitch=node._existingType==='switch';node.id=uid();delete node.entity;delete node._existingType;if(legacySwitch&&next.type==='stateful')node._existingType='switch';node.on=null;node.activeSide=0;if(!same){node.signal_refs={};node.signals={};node.actions?.forEach(side=>delete side.signal);}if(node.type==='group'&&node.group==='custom')(node.children||[]).forEach(rewrite);(node.independentActions||[]).forEach(rewrite);};
-      next.rows.forEach(row=>{row.id=uid();(row.cells||[]).forEach(rewrite);});
-      (next.savedStates||[]).forEach(record=>{record.id=uid();delete record.entity;if(!same){record.signal=null;record.signal_refs={};}});
-      destination.devices.push(next);if(await persist()){closeModal();render();toast(same?'Duplicado creado con entidades nuevas.':'Duplicado creado. Aprende sus señales en el nuevo emisor.');}
+      const dialog=modalAbort.signal;
+      try{
+        const result=await queueRequest(()=>api.call('duplicate',{device_id:d.id,emitter_id:destination.id,name,expected_revision:revision}));
+        if(disposed)return;
+        if(dialog.aborted){receiveEnvelope(result);return;}
+        revision=result.revision;catalog=result.catalog||catalog;confirmedWire=copy(result.model);
+        model=importModel(result.model,model.selected);
+        model.emitters.forEach(emitter=>emitter.devices.forEach(validateDevice));
+        closeModal();render();toast('Duplicado creado con entidades nuevas.');
+      }catch(error){if(!disposed&&!dialog.aborted)formError(error,'No se ha podido completar la operación.');}
     }}]);
   }
   function deviceMenu(id) {

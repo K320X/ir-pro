@@ -50,7 +50,7 @@ class LocalizationTests(unittest.TestCase):
     def test_current_validation_literals_and_controlled_labels_have_translations(self):
         """A new diagnostic must not silently degrade to a generic EN error."""
         messages = set()
-        for filename in ("manager.py", "validation.py", "studio.py"):
+        for filename in ("manager.py", "validation.py", "studio.py", "duplication.py"):
             tree = ast.parse((DOMAIN_PATH / filename).read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 if not isinstance(node, ast.Call):

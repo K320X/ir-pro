@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1
+
+- Duplicate a complete remote in one step, including guided learning, supported state buttons, independent actions and learned signals. New entities use the destination transmitter and remote names.
+- Restore eligible empty copies from earlier versions during the update. Keep their existing entity IDs, layout and prepared settings. Skip copies with their own captures or an ambiguous origin.
+- Read Broadlink IR packets locally when copying across transmitters. If any linked recording cannot be copied, leave the original intact and stop before creating a partial remote.
+
 ## 1.2.0
 
 - Expose complete power-on combinations and one off button for verified LG2 profiles. Reuse matching learned buttons and keep the original recordings, IDs and independent actions.

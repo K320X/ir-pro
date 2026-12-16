@@ -12,6 +12,9 @@
     }
   },
   "exceptions": {
+    "incomplete_copy": {
+      "message": "Some signals could not be read from the original remote. No partial copy was created."
+    },
     "operation_failed": {
       "message": "Unable to complete the operation."
     },

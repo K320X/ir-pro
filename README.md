@@ -138,13 +138,15 @@ Changes are stored in Home Assistant rather than browser storage. Transmitter se
 - Verified LG2 profiles expose supported combinations as button entities. Deactivating a profile or narrowing the limits makes the affected generated buttons unavailable. Their registry IDs are reserved for later reuse while the remote keeps its profile.
 - **Explicit transmissions:** loading, saving, duplicating and restarting do not send IR automatically. A capture can be saved immediately. IR Pro checks Broadlink's stored command with zero repetitions, without emitting IR; testing the appliance's response remains optional.
 - **Room sensors:** temperature and humidity are discovered on the transmitter's Home Assistant device, not from hard-coded entity names or arbitrary room sensors. Only available readings are shown.
-- **Copies:** duplicating preserves layout and presentation. Signals can be reused on the same transmitter. A copy under another transmitter must learn its signals there; Broadlink's stored codes are not transferred. Existing remotes cannot be moved between transmitters.
+- Choose **⋮ → Duplicate device**, select a transmitter and name the new remote. The copy includes the layout, settings, recordings, independent actions and guided profile with all supported combinations. The destination transmitter and remote names determine the new entity IDs. Existing automations keep targeting the original. If a required recording is missing, IR Pro stops before creating a partial remote.
 - **Deletion:** deleting a function or remote removes its IR Pro metadata and entities. Review any automation using them. The physical Broadlink integration remains, and its previously learned codes are not purged. **Delete learned states** (or **Delete all states** for manual remotes) removes combined recordings and their entities. It keeps the layout, independent actions and guided profile. A supported combination may remain available as a generated button.
 - **Access:** the management panel requires administrator access. Normal entity use follows Home Assistant permissions.
 
 ## Updates and recovery
 
-Create a Home Assistant backup before installing or updating a custom integration. IR Pro metadata is included in normal configuration backups. Learned commands are kept by the Broadlink integration. Do not edit either integration's `.storage` files manually.
+Create a Home Assistant backup before installing or updating a custom integration. Configuration backups include IR Pro data. Broadlink stores the original recordings. When duplicating across transmitters, IR Pro also keeps a local copy of the IR signals so the new remote works independently. Do not edit either integration's `.storage` files manually.
+
+When upgrading from a version before 1.2.1, IR Pro automatically restores empty cross-transmitter copies that have no profile or recordings of their own and exactly one matching guided original. It compares the layout, controls, settings and recording timestamps for at least two states. It preserves existing entity IDs and the prepared settings of the copy. Ambiguous matches remain untouched.
 
 1. Install a tagged stable release through HACS. Enable prereleases only when intentionally testing one.
 2. When the update appears in **Settings → System → Updates**, select IR Pro and choose **Install**. Its HACS repository page also offers updates.

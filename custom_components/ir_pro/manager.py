@@ -15,7 +15,7 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN, EMPTY_MODEL, LEARN_TIMEOUT, STORAGE_KEY, STORAGE_VERSION, VERSION
-from . import guided, presets
+from . import duplication, guided, presets
 from .errors import IRProError
 from .localization import normalize_language
 from .validation import ENTITY, signal_is_learned, validate_model
@@ -189,11 +189,36 @@ class IRProManager:
             for device in emitter["devices"]:
                 for function in device["functions"]:
                     function["on"] = None
+        if not stored.get("complete_copies"):
+            await self._restore_incomplete_copies()
+
+    async def _restore_incomplete_copies(self) -> None:
+        """Upgrade only exact, empty pre-1.2.1 copies without changing any ID."""
+        model, records = deepcopy(self.model), dict(self.signals)
+        changed = False
+        for source_id, original, destination_id, target in duplication.legacy_pairs(model, records):
+            try:
+                await duplication.attach_signals(self.hass, self.registry.async_get(source_id),
+                                                 source_id, original, destination_id, target, records)
+            except IRProError:
+                _LOGGER.warning("Original IR signals unavailable. Leaving an earlier IR Pro copy unchanged")
+                continue
+            changed = True
+        if not changed:
+            return
+        try:
+            model, _ = validate_model(model, self.model, set(), records, set(), loading=True)
+            await self._write(model, records, self.revision + 1)
+        except IRProError:
+            _LOGGER.warning("Could not upgrade earlier IR Pro copies. Keeping the original configuration")
+            return
+        self.model, self.signals, self.revision = model, records, self.revision + 1
 
     async def _write(self, model: dict, records: dict, revision: int) -> None:
         try:
             await self.store.async_save({
                 "model": deepcopy(model), "signals": deepcopy(records), "revision": revision,
+                "complete_copies": True,
             })
         except Exception as err:
             raise IRProError("storage_error", "No se ha podido guardar la configuración.") from err
@@ -334,6 +359,36 @@ class IRProManager:
             entry = self.registry.async_get(target)
             if entry and entry.platform == DOMAIN and entry.unique_id == key and entry.config_entry_id == self.entry.entry_id:
                 self.registry.async_update_entity(target, new_entity_id=previous)
+
+    async def async_duplicate(self, device_id: str, emitter_id: str, name: str, expected_revision: int) -> dict:
+        """Only the server can duplicate a profile and its complete set of signals."""
+        async with self._lock:
+            if self._closing:
+                raise IRProError("source_unavailable", "IR Pro se está recargando.")
+            if type(expected_revision) is not int or expected_revision != self.revision:
+                raise IRProError("revision_conflict", "La configuración ha cambiado en otra ventana. Recarga antes de guardar.")
+            if not isinstance(name, str) or not name.strip() or len(name.strip()) > 70:
+                raise IRProError("invalid_model", "El nombre del dispositivo no es válido.")
+            self._refresh_entity_ids()
+            source, original = self._find_device(device_id)
+            model, records = deepcopy(self.model), dict(self.signals)
+            emitter = next((e for e in model["emitters"] if e["id"] == emitter_id), None)
+            if not emitter:
+                raise IRProError("invalid_model", "El emisor no está disponible en Home Assistant.")
+            target = duplication.new_device(model, emitter, original, name.strip(), self.registry.entities)
+            source_id = source["sourceId"]
+            await duplication.attach_signals(self.hass, self.registry.async_get(source_id),
+                                             source_id, original, emitter["sourceId"], target, records)
+            emitter["devices"].append(target)
+            # All device data comes from our own saved model, including historical
+            # captures that may have a different scope than the current controls.
+            model, notices = validate_model(model, self.model, set(), records,
+                                             set(self.registry.entities), loading=True)
+            revision = self.revision + 1
+            await self._write(model, records, revision)
+            self.model, self.signals, self.revision = model, records, revision
+            await self.async_sync_entities()
+            return self.envelope(notices)
 
     async def async_save_model(self, candidate: dict, expected_revision: int, *, entity_renames: dict | None = None) -> dict:
         async with self._lock:
@@ -666,6 +721,8 @@ class IRProManager:
                     for row in device["layout"]["rows"]:
                         row["cells"] = [None if key in removed else key for key in row["cells"]]
             referenced = {ref for emitter in model["emitters"] for device in emitter["devices"] for function in device["functions"] for ref in function["signal_refs"].values()}
+            referenced.update(ref for e in model["emitters"] for d in e["devices"]
+                              for ref in d.get("studio", {}).get("guide", {}).get("refs", []))
             records = {ref: deepcopy(record) for ref, record in self.signals.items() if ref in referenced or record["function_key"] not in removed}
             revision = self.revision + 1
             await self._write(model, records, revision)

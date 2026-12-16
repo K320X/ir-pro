@@ -18,6 +18,7 @@ def normalize_language(language: Any) -> str:
 # key, existing Spanish diagnostic, English presentation. Explicit keys also
 # serve as native Home Assistant exception translation keys.
 MESSAGES = (
+    ("incomplete_copy", "No se han podido leer todas las señales del mando original. No se ha creado una copia parcial.", "Some signals could not be read from the original remote. No partial copy was created."),
     ("operation_failed", "No se ha podido completar la operación.", "Unable to complete the operation."),
     ("permission_denied", "Solo los administradores pueden realizar esta operación.", "Only administrators can perform this operation."),
     ("not_loaded", "IR Pro no está cargado.", "IR Pro is not loaded."),

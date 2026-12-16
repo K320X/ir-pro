@@ -95,25 +95,41 @@ def build_plan(config: dict, fields: list) -> list:
     return plan
 
 
-def read_words(path, records):
-    """Read the selected receiver's learned codes, never write its storage."""
-    try:
-        with Path(path).open("r", encoding="utf-8") as file:
-            data = json.load(file)["data"]
-        return [lg.decode(data.get(r["device"], {}).get(r["command"])) for r in records]
-    except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+def read_codes(path, records):
+    """Resolve server-owned references, including snapshots from another emitter."""
+    data = {}
+    if any(not r["command"].startswith("b64:") for r in records):
+        try:
+            with Path(path).open("r", encoding="utf-8") as file:
+                data = json.load(file)["data"]
+        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            data = {}
+    codes = []
+    for record in records:
+        command = record["command"]
+        if command.startswith("b64:"):
+            codes.append(command[4:])
+        else:
+            group = data.get(record["device"]) if isinstance(data, dict) else None
+            codes.append(group.get(command) if isinstance(group, dict) else None)
+    return codes
+
+
+async def async_codes(hass, source, records):
+    if all(r["command"].startswith("b64:") for r in records):
+        return [r["command"][4:] for r in records]
+    identifier = getattr(source, "unique_id", "")
+    if not isinstance(identifier, str) or not re.fullmatch(r"[a-fA-F0-9]{12}", identifier):
         return [None] * len(records)
+    path = hass.config.path(".storage", f"broadlink_remote_{identifier}_codes")
+    return await hass.async_add_executor_job(read_codes, path, records)
 
 
 async def analyze(hass, source, config, fields, records):
     """Validate all climate samples. Independent louvres use their own recordings."""
     plan = build_plan(config, fields)
     result = {"protocol": "manual", "mismatch": [], "total": len(plan)}
-    identifier = getattr(source, "unique_id", "")
-    if not isinstance(identifier, str) or not re.fullmatch(r"[a-fA-F0-9]{12}", identifier):
-        return result
-    path = hass.config.path(".storage", f"broadlink_remote_{identifier}_codes")
-    words = await hass.async_add_executor_job(read_words, path, records)
+    words = [lg.decode(code) for code in await async_codes(hass, source, records)]
     compatible = (fields == CLIMATE and config["mode"] in ("cool", "heat")
                   and config["limits"][config["mode"]]["step"] == 1
                   and config["count"] in lg.FAN_CODES)

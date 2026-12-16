@@ -65,6 +65,17 @@ async def ws_subscribe(hass, connection, msg):
 
 
 @websocket_api.websocket_command({
+    "type": "ir_pro/duplicate", probatio.Optional("language"): str,
+    probatio.Required("device_id"): str, probatio.Required("emitter_id"): str,
+    probatio.Required("name"): str, probatio.Required("expected_revision"): int,
+})
+@websocket_api.async_response
+async def ws_duplicate(hass, connection, msg):
+    await _run(hass, connection, msg, lambda m: m.async_duplicate(
+        msg["device_id"], msg["emitter_id"], msg["name"], msg["expected_revision"]))
+
+
+@websocket_api.websocket_command({
     "type": "ir_pro/save", probatio.Optional("language"): str, probatio.Required("model"): dict,
     probatio.Required("expected_revision"): int,
     probatio.Optional("entity_renames"): dict,
@@ -179,5 +190,5 @@ async def ws_delete_saved_states(hass, connection, msg):
 
 
 def async_register(hass) -> None:
-    for command in (ws_get, ws_state_entities, ws_subscribe, ws_save, ws_learn, ws_cancel_learn, ws_test_signal, ws_confirm_signal, ws_press, ws_send_state, ws_guided, ws_delete_saved_states):
+    for command in (ws_get, ws_state_entities, ws_subscribe, ws_duplicate, ws_save, ws_learn, ws_cancel_learn, ws_test_signal, ws_confirm_signal, ws_press, ws_send_state, ws_guided, ws_delete_saved_states):
         websocket_api.async_register_command(hass, command)
