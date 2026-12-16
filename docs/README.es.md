@@ -28,7 +28,7 @@ IR Pro permite definir qué hace realmente cada orden:
 
 Por ejemplo, puedes vincular modo, temperatura, ventilador y encendido a los **Ajustes del mando**, dejando oscilación y luz como **Acciones independientes**. La oscilación usa entonces su propia orden y queda fuera del nombre y la búsqueda del estado combinado. No necesitas multiplicar las grabaciones completas por cada posición de oscilación.
 
-**IR Pro organiza y reproduce las señales que le enseñas. No descodifica protocolos desconocidos ni inventa combinaciones que no hayas aprendido.** Puedes grabar las combinaciones que necesites. Si falta la señal correspondiente, no envía otra como sustitución.
+**Aprendizaje guiado** analiza las señales. Si reconoce el protocolo LG2 compatible, IR Pro puede generar combinaciones nuevas. Con otros mandos puedes conservar las capturas exactas y aprender las que necesites.
 
 ## Un mando editable para cada uso
 
@@ -44,9 +44,23 @@ Por ejemplo, puedes vincular modo, temperatura, ventilador y encendido a los **A
 
 La interfaz sigue el idioma del usuario de Home Assistant. Está disponible en **español e inglés**, con inglés como alternativa para los idiomas aún no traducidos. Los números se adaptan al idioma. Tus nombres, etiquetas e identificadores de entidad no se traducen ni se renombran automáticamente.
 
+### Aprendizaje guiado del aire acondicionado
+
+En **Estado actual**, abre **Aprendizaje guiado**. Configura encendido, modo, temperatura y ventilador como ajustes del mando. Para la prueba LG2 usa oscilación independiente. No hace falta escribir la marca.
+
+1. Para detectar LG2 elige Frío o Calor con pasos de 1 °C y tres o cinco velocidades. Indica si el ventilador tiene automático, cuántas posiciones fijas hay y si admite oscilación continua y parada. Verás el total de pasos antes de empezar.
+2. Pulsa **Empezar**. Prepara los cambios apuntando hacia otro lado y apunta al receptor solo en la última pulsación. Puedes repetir **Paso anterior** tantas veces como quieras. El destello verde indica que se ha recibido una señal.
+3. Revisa el resultado y pulsa **Guardar**. Podrás desactivar el perfil después. Los estados y entidades anteriores se conservan. La oscilación independiente solo se rellena en opciones sin señal.
+
+**Protocolo LG reconocido** significa que han coincidido los tiempos, los códigos y la suma de comprobación, incluido el encendido y el ajuste a la misma temperatura. IR Pro genera las órdenes compatibles al usarlas, entre 16 y 30 °C en grados enteros. Con el mando apagado, cambiar la temperatura solo prepara el próximo encendido. Prueba la respuesta del equipo antes de usarlo en automatizaciones.
+
+**Aprendizaje parcial** permite guardar las acciones capturadas sin adivinar las que faltan. Usa **Aprender estado** al encender y **Aprender ajuste** con el mando ya encendido. Pueden coexistir a la misma temperatura. Repite los pasos incompatibles antes de guardar o se omitirán. Las entidades de estados manuales siguen reproduciendo su grabación individual.
+
+La detección consulta en local los [códigos aprendidos por Broadlink](https://www.home-assistant.io/integrations/broadlink/#learned-codes-storage-location) del receptor y las muestras elegidas. IR Pro nunca escribe en el archivo de Broadlink. Si el archivo no está disponible, utiliza únicamente las capturas nativas. Puedes consultar el protocolo en [ESPHome](https://github.com/esphome/esphome/blob/dev/esphome/components/climate_ir_lg/climate_ir_lg.cpp).
+
 ### Aprender un estado completo
 
-En Calor, Frío y Automático puedes elegir entre **16 y 30 °C**. Deshumidificar y Ventilación funcionan sin temperatura objetivo. Graba solo las combinaciones que admita tu mando físico. Los estados que ya guardaste conservan sus señales e identificadores de entidad.
+El intervalo inicial en Calor, Frío y Automático es de **16 a 30 °C**. En **Aprendizaje guiado → Guardar límites** puedes cambiarlo, usar medios grados y definir límites por modo. Deshumidificar y Ventilación funcionan sin temperatura objetivo. Elige valores que admita tu mando físico. Los estados que ya guardaste conservan sus señales e identificadores.
 
 1. Prepara la combinación en IR Pro, por ejemplo **Calor · 24 °C · Ventilador 3**, y configura lo mismo en el mando original.
 2. Pulsa **Aprender estado**. El nombre sugerido se puede modificar.
@@ -54,7 +68,7 @@ En Calor, Frío y Automático puedes elegir entre **16 y 30 °C**. Deshumidifica
 4. Guarda cuando llegue la señal. Probarla es opcional.
 5. Los estados nuevos aparecen al principio de la tabla junto a su entidad de tipo `button`. Copia el identificador de la entidad para utilizarlo en automatizaciones o scripts.
 
-Cada combinación tiene una señal activa. En **Reaprender señal**, pulsa **Cancelar** para detener la escucha y volver a intentarlo. Si ya recibiste la señal, puedes descartarla con **Cancelar**. Solo **Guardar señal** sustituye la grabación anterior y conserva la misma entidad.
+En **Reaprender señal**, pulsa **Cancelar** para detener la escucha y volver a intentarlo. Si ya recibiste la señal, puedes descartarla con **Cancelar**. Solo **Guardar señal** sustituye la grabación anterior y conserva la misma entidad.
 
 <img src="images/state-learning-en.jpg" alt="Ventana de aprendizaje con nombre del estado editable, entidad que se creará e indicador de escucha activa" width="720">
 
@@ -62,7 +76,7 @@ Cada combinación tiene una señal activa. En **Reaprender señal**, pulsa **Can
 
 **Apagado es un único estado.** No necesitas una grabación de apagado por cada temperatura, modo o velocidad. Preparar otros ajustes mientras el mando está apagado no enciende el aparato.
 
-La acción **Enviar señal de ajustes del mando** reenvía la grabación que corresponde a los ajustes actuales, sin modificarlos antes. Está disponible en un botón, en cualquiera de las dos acciones de un botón doble o en un botón de una carpeta personalizada. Respeta los ajustes independientes y utiliza la grabación de apagado cuando corresponde. Si no hay un estado aprendido que coincida, no transmite IR.
+**Enviar señal de ajustes del mando** utiliza la configuración actual. Con un perfil guiado activo, solicita un ajuste si el mando está encendido o la señal de apagado si está apagado. Si falta la orden correspondiente, IR Pro no emite nada. Las acciones independientes conservan su propia señal.
 
 Las órdenes independientes se aprenden en el editor de su función o carpeta. Tienen sus propias señales y entidades, y no generan filas en la tabla de estados completos. Tras un envío correcto, solo se actualiza su ajuste declarado en la pantalla estimada. Esto también permite configurar encendido o temperatura como independientes cuando el protocolo físico funciona así.
 
@@ -111,7 +125,7 @@ La configuración se almacena en Home Assistant, no en el almacenamiento del nav
 
 - **Broadlink:** actualmente se aprende y transmite mediante sus entidades `remote`. Otros adaptadores IR aún no están admitidos.
 - **Estado estimado:** el envío IR habitual no confirma la recepción. La pantalla refleja los ajustes estimados de IR Pro, no una medición del aparato. Usar el mando original fuera de una sesión de aprendizaje no sincroniza IR Pro automáticamente. Esta limitación también existe en el [control de climatización IR sin un receptor compatible](https://esphome.io/components/climate/climate_ir/).
-- **Combinaciones aprendidas:** cada estado completo que quieras utilizar debe capturarse con el mando original. No hay una base universal de protocolos, descodificación automática ni una entidad `climate` generada automáticamente.
+- La generación de combinaciones requiere un perfil LG2 de 28 bits verificado. IR Pro no crea una entidad de climatización ni una entidad por cada posible combinación generada.
 - **Envíos explícitos:** cargar, guardar, duplicar o reiniciar no envía señales por sí solo. Una captura se puede guardar al recibirla. IR Pro comprueba el comando almacenado en Broadlink con cero repeticiones, sin emitir IR; la prueba física sigue siendo opcional.
 - **Sensores de ambiente:** temperatura y humedad se detectan en el dispositivo de Home Assistant del emisor. No dependen de nombres de entidad fijados a mano ni seleccionan cualquier termómetro de la habitación. Solo aparecen las lecturas disponibles.
 - **Copias:** duplicar conserva la distribución y el aspecto. En el mismo emisor se pueden reutilizar las señales; en otro deben aprenderse allí, porque los códigos almacenados en Broadlink no se transfieren. Los mandos existentes no se trasladan entre emisores.

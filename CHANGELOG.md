@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0
+
+- Learn AC signals in one guided, bilingual sequence with adjustable limits, fan speeds and swing options. Retry or go back before applying a profile.
+- Recognize compatible LG2 28-bit signals and generate supported commands on demand. Distinguish power on, adjustment and power off. Preserve exact captures for other protocols.
+- Keep existing state entities and independent recordings. Save temperature limits per mode without starting a capture.
+- List the newest saved states first and release the receiver when cancelling a capture.
+
 ## 1.0.4
 
 - Allow 16 °C and 17 °C in Heat, Cool and Auto, including saved states and independent temperature controls. Existing recordings and entity IDs need no migration.

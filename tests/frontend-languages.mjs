@@ -1,3 +1,4 @@
+import {guideStyles} from '../custom_components/ir_pro/frontend/ir-pro-guided.js';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
@@ -32,7 +33,7 @@ for(const [key,text]of Object.entries(messages.es)){
  assert.equal(typeof text,'string',key);assert.ok(text.trim(),key);assert.equal(typeof messages.en[key],'string',key);assert.ok(messages.en[key].trim(),key);
  assert.deepEqual(placeholders(messages.en[key]),placeholders(text),'Interpolation contract '+key);
 }
-for(const module of ['ir-pro-controller.js','ir-pro-panel.js','ir-pro-pickers.js']){
+for(const module of ['ir-pro-controller.js','ir-pro-panel.js','ir-pro-pickers.js','ir-pro-guided.js']){
  const code=readFileSync(new URL('../custom_components/ir_pro/frontend/'+module,import.meta.url),'utf8');
  const literalCalls=/\b(?:t|h|toast|formError|showModal)\(("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\s*(?=,|\))/g;
  for(const [,literal]of code.matchAll(literalCalls)){
@@ -175,7 +176,7 @@ function panelHarness(language='es'){
   toggleAttribute(){}dispatchEvent(){}
  }
  const controller={languageChanged(){counts.changed++;},hassChanged(){counts.ambient++;},dispose(){counts.disposed++;}};
- const globals={HTMLElement:Host,customElements:{get:()=>false,define(){}},AbortController,CustomEvent:class {},template,styles,createI18n,hassLanguage,refreshBindings,isLocalizedServerError,
+ const globals={HTMLElement:Host,customElements:{get:()=>false,define(){}},AbortController,CustomEvent:class {},template,styles,guideStyles,createI18n,hassLanguage,refreshBindings,isLocalizedServerError,
   mountColorControls:()=>()=>{counts.colorsDisposed++;},mountStudio(...args){mounts.push(args);return controller;}};
  vm.createContext(globals);vm.runInContext(panelSource.replace(/^import .*;\r?\n/gm,'')+'\nglobalThis.Panel=IRProPanel;',globals);
  const panel=new globals.Panel();

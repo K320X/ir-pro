@@ -137,10 +137,28 @@ async def ws_press(hass, connection, msg):
     "type": "ir_pro/send_state", probatio.Optional("language"): str, probatio.Required("device_id"): str,
     probatio.Required("state"): dict,
     probatio.Optional("controlled_fields"): list,
+    probatio.Optional("action"): str, probatio.Optional("expected_revision"): int,
 })
 @websocket_api.async_response
 async def ws_send_state(hass, connection, msg):
-    await _run(hass, connection, msg, lambda m: m.async_send_state(msg["device_id"], msg["state"], **({"controlled_fields": msg["controlled_fields"]} if "controlled_fields" in msg else {})))
+    await _run(hass, connection, msg, lambda m: m.async_send_state(msg["device_id"], msg["state"], **{
+        key: msg[key] for key in ("controlled_fields", "action", "expected_revision") if key in msg
+    }))
+
+
+@websocket_api.websocket_command({
+    "type": "ir_pro/guided", probatio.Optional("language"): str,
+    probatio.Required("device_id"): str, probatio.Required("expected_revision"): int,
+    probatio.Required("operation"): probatio.In(("plan", "review", "apply", "disable", "enable", "limits")),
+    probatio.Optional("config"): dict, probatio.Optional("refs"): list,
+    probatio.Optional("protocol"): str,
+})
+@websocket_api.async_response
+async def ws_guided(hass, connection, msg):
+    await _run(hass, connection, msg, lambda m: m.async_guided(
+        msg["device_id"], msg["expected_revision"], msg["operation"],
+        msg.get("config"), msg.get("refs"), msg.get("protocol"), msg.get("language", "en")
+    ))
 
 
 @websocket_api.websocket_command({
@@ -153,5 +171,5 @@ async def ws_delete_saved_states(hass, connection, msg):
 
 
 def async_register(hass) -> None:
-    for command in (ws_get, ws_subscribe, ws_save, ws_learn, ws_cancel_learn, ws_test_signal, ws_confirm_signal, ws_press, ws_send_state, ws_delete_saved_states):
+    for command in (ws_get, ws_subscribe, ws_save, ws_learn, ws_cancel_learn, ws_test_signal, ws_confirm_signal, ws_press, ws_send_state, ws_guided, ws_delete_saved_states):
         websocket_api.async_register_command(hass, command)

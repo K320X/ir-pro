@@ -15,7 +15,9 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN, EMPTY_MODEL, LEARN_TIMEOUT, STORAGE_KEY, STORAGE_VERSION, VERSION
+from . import guided
 from .errors import IRProError
+from .localization import normalize_language
 from .validation import ENTITY, signal_is_learned, validate_model
 from .studio import (active_controlled_fields, apply_state_effect, independent_action_owner, learned_action_owner, learned_action_signature, record_configuration_key, record_fields,
                      scoped_configuration_key, sync_studio, validate_configuration,
@@ -142,6 +144,14 @@ class IRProManager:
             "model": deepcopy(self.model), "revision": self.revision,
             "catalog": self.catalog(), "version": VERSION,
         }
+        # No raw codes or private guided references are exposed to the UI.
+        for emitter in response["model"]["emitters"]:
+            for device in emitter["devices"]:
+                profile = device.get("studio", {}).get("guide")
+                if profile:
+                    profile.pop("refs", None)
+                    samples = guided.build_plan(profile["config"], profile["fields"])
+                    profile["samples"] = [s for i, s in enumerate(samples, 1) if i not in profile["blocked"]]
         if notices:
             response["notices"] = notices
         return response
@@ -312,6 +322,8 @@ class IRProManager:
             )
             # Old drafts are never a source of trusted signals or estimated state.
             referenced = {ref for e in model["emitters"] for d in e["devices"] for f in d["functions"] for ref in f["signal_refs"].values()}
+            referenced.update(ref for e in model["emitters"] for d in e["devices"]
+                              for ref in d.get("studio", {}).get("guide", {}).get("refs", []))
             old_keys = {f["key"] for e in self.model["emitters"] for d in e["devices"] for f in d["functions"]}
             new_keys = {f["key"] for e in model["emitters"] for d in e["devices"] for f in d["functions"]}
             new_devices = {d["id"] for e in model["emitters"] for d in e["devices"]}
@@ -481,8 +493,84 @@ class IRProManager:
             self._notify()
             return {"verified": True}
 
-    async def async_send_state(self, device_id: str, state: dict, controlled_fields: list[str] | None = None) -> dict:
-        """Only an explicitly learned exact configuration can be transmitted."""
+    def _guide_record(self, ref, source_id, device_id):
+        record = self._record(ref)
+        if (record["device_id"] != device_id or record["source_id"] != source_id
+                or record["signal"] != "press" or not record.get("captured")):
+            raise IRProError("invalid_signal", "La señal no corresponde a esta función.")
+        return record
+
+    async def async_guided(self, device_id, expected_revision, operation, config=None, refs=None,
+                           protocol=None, language="en"):
+        """Plan, inspect, then explicitly commit. None of these operations transmits IR."""
+        async with self._lock:
+            if self._closing:
+                raise IRProError("source_unavailable", "IR Pro se está recargando.")
+            if type(expected_revision) is not int or expected_revision != self.revision:
+                raise IRProError("revision_conflict", "La configuración ha cambiado en otra ventana. Recarga antes de guardar.")
+            emitter, device = self._find_device(device_id)
+            studio = device.get("studio")
+            if not studio or studio["type"] != "stateful":
+                raise IRProError("invalid_model", "Este dispositivo no es un mando con estados.")
+            source_id = emitter["sourceId"]
+            fields = active_controlled_fields(studio, True)
+            if operation == "limits":
+                limits = guided.options(config)["limits"]
+                model = deepcopy(self.model)
+                target = next(d for e in model["emitters"] for d in e["devices"] if d["id"] == device_id)
+                target["studio"]["limits"] = limits
+                guided.apply_limits(target["studio"])
+                await self._write(model, self.signals, self.revision + 1)
+                self.model, self.revision = model, self.revision + 1
+                self._notify()
+                return self.envelope()
+            if operation in ("disable", "enable"):
+                profile = deepcopy(studio.get("guide"))
+                if not profile:
+                    guided.invalid()
+                profile["enabled"] = operation == "enable"
+            else:
+                config = guided.options(config)
+                plan = guided.build_plan(config, fields)
+                if operation == "plan":
+                    return {"plan": plan}
+                if (operation not in ("review", "apply") or not isinstance(refs, list)
+                        or len(refs) != len(plan) or not all(isinstance(ref, str) for ref in refs)
+                        or len(set(refs)) != len(refs)):
+                    guided.invalid()
+                records = [self._guide_record(ref, source_id, device_id) for ref in refs]
+                source, _ = self._source(source_id)
+                result = await guided.analyze(self.hass, source, config, fields, records)
+                if operation == "review":
+                    return result
+                if protocol != result["protocol"]:
+                    raise IRProError("invalid_signal", "No se ha capturado una señal válida. Vuelve a aprenderla.")
+                profile = guided.make_profile(config, fields, refs, result)
+            candidate = deepcopy(self.model)
+            target = next(d for e in candidate["emitters"] for d in e["devices"] if d["id"] == device_id)
+            if operation == "apply":
+                guided.configure_folders(target, profile, normalize_language(language))
+            # Validate proposed folder changes through the normal registry and
+            # identity checks. Only the server can attach the analyzed profile.
+            model, notices = validate_model(candidate, self.model, {item["id"] for item in self.catalog()},
+                                            self.signals, set(self.registry.entities))
+            updated = next(d for e in model["emitters"] for d in e["devices"] if d["id"] == device_id)
+            updated["studio"]["guide"] = guided.restore_profile(profile)
+            if operation == "apply":
+                updated["studio"]["limits"] = deepcopy(config["limits"])
+                guided.apply_limits(updated["studio"])
+            if operation == "enable" and not guided.active(updated["studio"], fields):
+                raise IRProError("invalid_model", "Los ajustes combinados del mando han cambiado. Recarga antes de enviarlos.")
+            revision = self.revision + 1
+            await self._write(model, self.signals, revision)
+            self.model, self.revision = model, revision
+            await self.async_sync_entities()
+            self._notify()
+            return self.envelope(notices)
+
+    async def async_send_state(self, device_id: str, state: dict, controlled_fields: list[str] | None = None,
+                               *, action=None, expected_revision=None) -> dict:
+        """Route a deliberate panel action or replay a manually learned state."""
         if not isinstance(state, dict) or type(state.get("power")) is not bool:
             raise IRProError("invalid_model", "El estado del mando no es válido.")
         _, device = self._find_device(device_id)
@@ -492,14 +580,35 @@ class IRProManager:
         fields = active_controlled_fields(studio, state["power"])
         if controlled_fields is not None and validate_controlled_fields(controlled_fields) != fields:
             raise IRProError("invalid_model", "Los ajustes combinados del mando han cambiado. Recarga antes de enviarlos.")
-        key = scoped_configuration_key(state, fields)
+        key = scoped_configuration_key(state, fields, extended=bool(studio.get("limits")))
+        enabled = guided.active(studio, active_controlled_fields(studio, True))
+        if action is not None and not enabled:
+            raise IRProError("invalid_model", "Los ajustes combinados del mando han cambiado. Recarga antes de enviarlos.")
+        if enabled and action is not None:
+            if (type(expected_revision) is not int or expected_revision != self.revision
+                    or state != studio["state"]):
+                raise IRProError("revision_conflict", "La configuración ha cambiado en otra ventana. Recarga antes de guardar.")
+            command = guided.resolve(studio["guide"], studio["state"], action, studio["limits"])
+            if command:
+                emitter, _ = self._find_device(device_id)
+                source = emitter["sourceId"]
+                record = (self._guide_record(command["ref"], source, device_id) if "ref" in command
+                          else {"device": "ir_pro_" + device_id, "command": command["command"]})
+                async with self._tracked_operation(source):
+                    await self._remote_call(source, "send_command", record)
+                return {"status": "sent_unconfirmed", **self.envelope()}
         matches = [item for item in studio["savedStates"] if record_fields(item) == fields and record_configuration_key(item) == key]
+        # Legacy callers replay the power-key state, never an adjustment.
+        intent = "adjust" if enabled and action not in (None, "on", "off") else "on"
+        matches = [item for item in matches if item.get("intent", "on") == intent]
         explicit = [item for item in matches if "controlled_fields" in item]
         matches = explicit or matches
         if len(matches) > 1:
             raise IRProError("ambiguous_state", "Hay varias capturas para estos ajustes. Conserva una sola antes de enviar el estado.")
         record = matches[0] if matches else None
         if not record:
+            if enabled and action is not None:
+                return {"status": "unlearned", **self.envelope()}
             raise IRProError("invalid_signal", "Este estado no tiene una señal aprendida. Aprende primero este estado del mando original.")
         result = await self.async_press(record["id"], _expected_state=key)
         return {**result, **self.envelope()}
@@ -578,7 +687,7 @@ class IRProManager:
                                     if f["type"] == "switch":
                                         f["on"] = bool(next_state)
                                     if sent_effect and f.get("state_effect") == sent_effect and d["id"] == sent_device_id and e["sourceId"] == sent_source_id and d.get("studio", {}).get("type") == "stateful":
-                                        d["studio"]["state"].update(apply_state_effect(d["studio"]["state"], sent_effect))
+                                        d["studio"]["state"].update(apply_state_effect(d["studio"]["state"], sent_effect, d["studio"].get("limits")))
                                         owner = independent_action_owner(d["studio"], function_key)
                                         if owner and sent_owner == (owner[0]["id"], owner[1].get("action_index")) and owner[0].get("type") == "dual" and type(owner[1].get("action_index")) is int and owner[1]["action_index"] in (0, 1):
                                             owner[0]["activeSide"] = 1 - owner[1]["action_index"]

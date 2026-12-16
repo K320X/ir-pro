@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 from .errors import IRProError
+from .guided import restore_profile, validate_limits
 
 MODES = {"cool", "heat", "dry", "fan", "auto"}
 MIN_TEMPERATURE = 16
@@ -81,7 +82,15 @@ def state_effect_identity(effect: dict) -> str:
     return next(iter(effect.values()))
 
 
-def apply_state_effect(state: dict, effect: dict) -> dict:
+def apply_state_effect(state: dict, effect: dict, limits=None) -> dict:
+    if limits and ("temperature_delta" in effect or "mode" in effect):
+        rule = limits[effect.get("mode", state["mode"])]
+        step = rule["step"]
+        if not step:
+            return {} if "temperature_delta" in effect else dict(effect)
+        target = round(state["temperature"] / step) * step + effect.get("temperature_delta", 0) * step
+        return {**({"mode": effect["mode"]} if "mode" in effect else {}),
+                "temperature": min(rule["high"], max(rule["low"], target))}
     if "temperature_delta" in effect:
         target = state["temperature"] + effect["temperature_delta"]
         return {"temperature": min(MAX_TEMPERATURE, max(MIN_TEMPERATURE, target))}
@@ -137,7 +146,13 @@ def learned_action_signature(owner: tuple[dict, dict] | None) -> tuple | None:
             child["id"], child.get("action_index"), deepcopy(child.get("signal_refs", {})))
 
 
-def validate_configuration(value: Any, *, full: bool = False) -> dict:
+def _temperature(value: Any, extended: bool):
+    if extended and type(value) in (float, int) and 1 <= value <= 99 and value * 2 % 1 == 0:
+        return int(value) if value % 1 == 0 else value
+    return _integer(value, MIN_TEMPERATURE, MAX_TEMPERATURE, "La temperatura")
+
+
+def validate_configuration(value: Any, *, full: bool = False, extended: bool = False) -> dict:
     """Normalize a command state. Off is one command, not many hidden presets."""
     if not isinstance(value, dict) or type(value.get("power")) is not bool:
         _fail("El estado del mando no es válido.")
@@ -146,7 +161,7 @@ def validate_configuration(value: Any, *, full: bool = False) -> dict:
     mode, fan = value.get("mode"), value.get("fan")
     if not isinstance(mode, str) or mode not in MODES or not isinstance(fan, str) or fan not in FANS:
         _fail("El modo o la velocidad del mando no son válidos.")
-    temperature = _integer(value.get("temperature"), MIN_TEMPERATURE, MAX_TEMPERATURE, "La temperatura")
+    temperature = _temperature(value.get("temperature"), extended)
     swing = value.get("swing", "off")
     if type(swing) is bool:
         swing = "auto" if swing else "off"
@@ -201,7 +216,7 @@ def active_controlled_fields(studio: dict, power: bool) -> list[str]:
     return ["power"] if "power" in fields and not power else fields
 
 
-def project_configuration(value: Any, fields: list[str]) -> dict:
+def project_configuration(value: Any, fields: list[str], *, extended=False) -> dict:
     """Discard independent settings; do not validate or store their values."""
     fields = validate_controlled_fields(fields)
     if not isinstance(value, dict) or "power" in fields and type(value.get("power")) is not bool:
@@ -216,7 +231,7 @@ def project_configuration(value: Any, fields: list[str]) -> dict:
         if field == "power":
             state[field] = setting
         elif field == "temperature":
-            state[field] = _integer(setting, MIN_TEMPERATURE, MAX_TEMPERATURE, "La temperatura")
+            state[field] = _temperature(setting, extended)
         else:
             allowed = {"mode": MODES, "fan": FANS, "swing": SWINGS}[field]
             if not isinstance(setting, str) or setting not in allowed:
@@ -231,13 +246,13 @@ def record_fields(record: dict) -> list[str]:
     return list(CONTROLLED_FIELDS) if record["settings"]["power"] else ["power"]
 
 
-def scoped_configuration_key(value: dict, fields: list[str]) -> tuple:
-    state = project_configuration(value, fields)
+def scoped_configuration_key(value: dict, fields: list[str], *, extended=False) -> tuple:
+    state = project_configuration(value, fields, extended=extended)
     return (tuple(fields), *(None if field == "temperature" and "mode" in fields and state.get("mode") in {"dry", "fan"} else state[field] for field in fields))
 
 
 def record_configuration_key(record: dict) -> tuple:
-    return scoped_configuration_key(record["settings"], record_fields(record))
+    return scoped_configuration_key(record["settings"], record_fields(record), extended=True)
 
 
 def _bounded_json(value: Any) -> None:
@@ -313,8 +328,21 @@ def validate_studio(value: Any, functions: list[dict], icons: set[str], current:
     _bounded_json(value)
     if not isinstance(value, dict) or value.get("type") not in ("simple", "stateful"):
         _fail("El tipo de mando del editor no es válido.")
-    studio = {"type": value["type"], "state": validate_configuration(value.get("state"), full=True),
-              "rows": [], "savedStates": []}
+    # Detection is server-owned. A save from an old or edited panel cannot
+    # create, replace or promote a profile.
+    profile = (value if loading else current or {}).get("guide")
+    limits = value.get("limits", (current or {}).get("limits"))
+    if limits is None and (current or {}).get("limits"):
+        _fail("El estado del mando no es válido.")
+    if limits is not None:
+        limits = validate_limits(limits)
+    studio = {"type": value["type"], "state": validate_configuration(
+        value.get("state"), full=True, extended=bool(limits)), "rows": [], "savedStates": []}
+    if limits:
+        studio["limits"] = limits
+    if profile:
+        studio["guide"] = restore_profile(profile)
+        studio.setdefault("limits", deepcopy(studio["guide"]["config"]["limits"]))
     indexed = {function["key"]: function for function in functions}
     previous_nodes: dict[str, dict] = {}
 
@@ -394,10 +422,10 @@ def validate_studio(value: Any, functions: list[dict], icons: set[str], current:
                     _fail("La carpeta contiene demasiadas funciones.")
                 result["children"] = [node(child, depth + 1) for child in children]
             if kind == "fan":
-                result.update(fanSpeedCount=_integer(raw.get("fanSpeedCount", 3), 2, 5, "La cantidad de velocidades"),
+                result.update(fanSpeedCount=_integer(raw.get("fanSpeedCount", 3), 1, 5, "La cantidad de velocidades"),
                               fanAuto=_boolean(raw.get("fanAuto", True), "El modo automático"))
             if kind == "swing":
-                result.update(swingPositionCount=_integer(raw.get("swingPositionCount", 6), 1, 6, "La cantidad de posiciones"),
+                result.update(swingPositionCount=_integer(raw.get("swingPositionCount", 6), 0, 6, "La cantidad de posiciones"),
                               swingAuto=_boolean(raw.get("swingAuto", True), "La oscilación automática"),
                               swingOff=_boolean(raw.get("swingOff", True), "La oscilación desactivada"))
         mapped = result["type"] == "button" and result["action"] == "learned"
@@ -497,8 +525,16 @@ def validate_studio(value: Any, functions: list[dict], icons: set[str], current:
         fields = validate_controlled_fields(raw.get("controlled_fields", old.get("controlled_fields") if old else None)) if has_fields else None
         if old is not None and ("controlled_fields" in old) != has_fields:
             _fail("Los ajustes incluidos en una captura existente se conservan. Crea otro estado para cambiarlos.")
-        settings = project_configuration(raw.get("settings"), fields) if has_fields else validate_configuration(raw.get("settings"))
+        settings = project_configuration(raw.get("settings"), fields, extended=bool(limits)) if has_fields else validate_configuration(raw.get("settings"), extended=bool(limits))
         record = {"id": identity_value, "name": function["name"], "settings": settings}
+        intent = raw.get("intent", (old or {}).get("intent", "on"))
+        if intent != "on":
+            if (intent != "adjust" or not settings.get("power") or not limits
+                    or old and old.get("intent") != intent):
+                _fail("El estado del mando no es válido.")
+            record["intent"] = intent
+        if old and old.get("intent", "on") != intent:
+            _fail("El estado del mando no es válido.")
         if has_fields:
             record["controlled_fields"] = fields
         if old is not None and record_configuration_key(old) != record_configuration_key(record):

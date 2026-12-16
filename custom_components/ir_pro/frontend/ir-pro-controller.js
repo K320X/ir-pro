@@ -1,9 +1,10 @@
-import {icon} from './ir-pro-icons.js?v=1.0.4';
-import {importModel,exportModel,reconcileCanonical,independentStateEffect,linkedActionEffect,actionStateField,controlledStateFields,recordStateFields,projectState,scopedStateKey,stateRecordMatches,findSavedState} from './ir-pro-model.js?v=1.0.4';
-import {mountIconPickers} from './ir-pro-pickers.js?v=1.0.4';
-import {createModalScrollLock} from './ir-pro-modal-scroll.js?v=1.0.4';
-import {createControlEditor,controlNeedsState} from './ir-pro-editing.js?v=1.0.4';
-import {createI18n} from './ir-pro-i18n.js?v=1.0.4';
+import {openGuide,guideActive,guideStatus,limitTarget} from './ir-pro-guided.js?v=1.1.0';
+import {icon} from './ir-pro-icons.js?v=1.1.0';
+import {importModel,exportModel,reconcileCanonical,independentStateEffect,linkedActionEffect,actionStateField,controlledStateFields,recordStateFields,projectState,scopedStateKey,stateRecordMatches,findSavedState} from './ir-pro-model.js?v=1.1.0';
+import {mountIconPickers} from './ir-pro-pickers.js?v=1.1.0';
+import {createModalScrollLock} from './ir-pro-modal-scroll.js?v=1.1.0';
+import {createControlEditor,controlNeedsState} from './ir-pro-editing.js?v=1.1.0';
+import {createI18n} from './ir-pro-i18n.js?v=1.1.0';
 export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n('es')) {
   const scope=root.getRootNode(),lifecycle=new AbortController();
   let disposed=false,catalog=initial.catalog||[],revision=initial.revision||0,saveQueue=Promise.resolve(true),saveFailed=false,actionError='',signalBusy=false,independentSending=false,operation=0,pendingSaves=0,unsubscribe=null,lastAmbientSnapshot='',deferredEnvelope=null,scrollGeneration=0,inputGeneration=0,lastRenderedRoute='';
@@ -50,14 +51,14 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
   const modes = [{value:'cool',name:'Frío',icon:'snowflake'},{value:'heat',name:'Calor',icon:'sun'},{value:'dry',name:'Deshumidificar',icon:'droplet'},{value:'fan',name:'Ventilación',icon:'fan'},{value:'auto',name:'Automático',icon:'auto'}];
   const temperatureRange = {min:16,max:30};
   const fans = [{value:'auto',name:'Automático'},{value:'low',name:'Velocidad 1'},{value:'medium',name:'Velocidad 2'},{value:'high',name:'Velocidad 3'},{value:'speed_4',name:'Velocidad 4'},{value:'speed_5',name:'Velocidad 5'}];
-  const fanChoices = folder => fans.filter((speed,index)=>index===0?folder.fanAuto!==false:index<=clamp(folder.fanSpeedCount,2,5,3));
+  const fanChoices = folder => fans.filter((speed,index)=>index===0?folder.fanAuto!==false:index<=clamp(folder.fanSpeedCount,1,5,3));
   const fanBinding = value => value==='auto'?['Ventilador automático',{}]:['Ventilador {number}',{number:locale.number(Math.max(0,fans.findIndex(speed=>speed.value===value)))}];
   const fanDescription = value => t(...fanBinding(value));
   const swingStates = [...Array.from({length:6},(_,i)=>({value:'position_'+(i+1),name:'Posición '+(i+1),icon:'swing-position-'+(i+1)})),{value:'auto',name:'Oscilación',icon:'swing'},{value:'off',name:'Desactivado',icon:'swing-off'}];
   const swingValue = state => state.swing===true?'auto':swingStates.some(option=>option.value===state.swing)?state.swing:'off';
   const swingBinding = state => swingValue(state)==='auto'?['Oscilación automática',{}]:swingValue(state)==='off'?['Oscilación desactivada',{}]:['Oscilación posición {number}',{number:swingValue(state).split('_')[1]}];
   const swingDescription = state => t(...swingBinding(state));
-  const swingChoices = folder => swingStates.filter(option=>option.value==='auto'?folder.swingAuto!==false:option.value==='off'?folder.swingOff!==false:Number(option.value.split('_')[1])<=clamp(folder.swingPositionCount,1,6,6));
+  const swingChoices = folder => swingStates.filter(option=>option.value==='auto'?folder.swingAuto!==false:option.value==='off'?folder.swingOff!==false:Number(option.value.split('_')[1])<=clamp(folder.swingPositionCount,0,6,6));
   const symbols = [{value:'remote',name:'Mando'},{value:'power',name:'Encender'},{value:'power-off',name:'Apagar'},{value:'plus',name:'Más'},{value:'minus',name:'Menos'},{value:'snowflake',name:'Frío'},{value:'sun',name:'Calor'},{value:'droplet',name:'Deshumidificación'},{value:'fan',name:'Ventilador'},{value:'swing',name:'Oscilación'},{value:'wind',name:'Viento'},{value:'thermometer',name:'Temperatura'},{value:'folder',name:'Carpeta'},{value:'settings',name:'Ajustes'},{value:'moon',name:'Noche'},{value:'light',name:'Luz'},{value:'none',name:'Sin icono'}];
   const deviceIcons = [{value:'air-vent',name:'Aire acondicionado (split)'},{value:'wind',name:'Aire acondicionado'},{value:'tv',name:'Televisor'},{value:'remote',name:'Mando'},{value:'fan',name:'Ventilador'},{value:'light',name:'Iluminación'}];
   symbols.push(...[{value:'chevron-up',name:'Flecha arriba'},{value:'chevron-down',name:'Flecha abajo'},{value:'timer',name:'Temporizador'},{value:'timer-off',name:'Cancelar temporizador'},{value:'volume-2',name:'Volumen'},{value:'move-vertical',name:'Movimiento vertical'},{value:'move-horizontal',name:'Movimiento horizontal'},{value:'droplets',name:'Humedad'},{value:'lightbulb',name:'Bombilla'},{value:'zap',name:'Potencia'},{value:'leaf',name:'Ahorro'}]);
@@ -70,7 +71,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
   const group = (name, symbol, kind) => ({...button(name,symbol,'open_group'),type:'group',group:kind,sendMode:'settings',...(kind==='fan'?{fanSpeedCount:3,fanAuto:true}:kind==='swing'?{swingPositionCount:6,swingAuto:true,swingOff:true}:{}),children:['power_on','power_off','temp_up','temp_down','swing']});
   function officialGroupChoices(folder) {
     if(folder.group==='mode')return modes;
-    if(folder.group==='fan')return fanChoices(folder).map(choice=>({...choice,icon:choice.value==='auto'?'auto':'fan-speed-'+clamp(folder.fanSpeedCount,2,5,3)+'-'+fans.indexOf(choice)}));
+    if(folder.group==='fan')return fanChoices(folder).map(choice=>({...choice,icon:choice.value==='auto'?'auto':'fan-speed-'+clamp(folder.fanSpeedCount,1,5,3)+'-'+fans.indexOf(choice)}));
     return folder.group==='swing'?swingChoices(folder):[];
   }
   function independentChoices(control) {
@@ -216,7 +217,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     if (!['simple','stateful'].includes(d.type)) return false;
     d.state = {...{power:true,mode:'cool',temperature:24,fan:'auto',swing:false},...d.state};
     d.state.power = !!d.state.power; d.state.swing = swingValue(d.state);
-    d.state.temperature = clamp(d.state.temperature,temperatureRange.min,temperatureRange.max,24);
+    if(!d.limits)d.state.temperature = clamp(d.state.temperature,temperatureRange.min,temperatureRange.max,24);
     if (!modes.some(m=>m.value===d.state.mode)) d.state.mode='cool';
     if (!fans.some(f=>f.value===d.state.fan)) d.state.fan='auto';
     if(!Array.isArray(d.savedStates))d.savedStates=[];
@@ -248,8 +249,8 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
           }
           b.type=['group','dual'].includes(b.type) ? b.type : 'button';
           if(d.type==='stateful'&&b.type==='button'&&b.action==='swing'&&b.icon==='wind'){b.type='group';b.group='swing';b.action='open_group';b.icon='swing';}
-          if(b.type==='group'&&b.group==='fan'){b.fanSpeedCount=clamp(b.fanSpeedCount,2,5,3);b.fanAuto=b.fanAuto!==false;}
-          if(b.type==='group'&&b.group==='swing'){b.swingPositionCount=clamp(b.swingPositionCount,1,6,6);b.swingAuto=b.swingAuto!==false;b.swingOff=b.swingOff!==false;if(b.icon==='wind')b.icon='swing';}
+          if(b.type==='group'&&b.group==='fan'){b.fanSpeedCount=clamp(b.fanSpeedCount,1,5,3);b.fanAuto=b.fanAuto!==false;}
+          if(b.type==='group'&&b.group==='swing'){b.swingPositionCount=clamp(b.swingPositionCount,0,6,6);b.swingAuto=b.swingAuto!==false;b.swingOff=b.swingOff!==false;if(b.icon==='wind')b.icon='swing';}
           if(b.type==='group'&&['mode','fan','swing'].includes(b.group))b.sendMode=b.sendMode==='independent'?'independent':'settings';
           if(b.type==='dual'){b.actions=dualActions(b,d);b.activeSide=b.activeSide===1?1:0;}
           if (!symbols.some(i=>i.value===b.icon)) b.icon='remote';
@@ -419,7 +420,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
   entityModal.addEventListener('close',()=>queueMicrotask(flushDeferredEnvelope));
   entityModal.addEventListener('cancel',event=>event.stopPropagation());
   const currentMode = state => modes.find(m=>m.value===state.mode) || modes[0];
-  const temperatureAvailable = d => !['dry','fan'].includes(d.state.mode);
+  const temperatureAvailable = d => d.limits?!!d.limits[d.state.mode].step:!['dry','fan'].includes(d.state.mode);
   const stateText = d => configurationLabel(d.state,controlledStateFields(d).filter(field=>field!=='power'));
   function displayAccent(value) {return /^#[0-9a-f]{6}$/i.test(value||'')&&value.toLowerCase()!=='#b9c9b0'?value:'#f4f6f8';}
   function refreshAmbientReadings() {
@@ -456,7 +457,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     if(b.group==='fan'){
       const level=fans.findIndex(speed=>speed.value===d.state.fan);
       if(level===0)return 'auto';
-      if(level>0)return 'fan-speed-'+Math.max(clamp(b.fanSpeedCount,2,5,3),level)+'-'+level;
+      if(level>0)return 'fan-speed-'+Math.max(clamp(b.fanSpeedCount,1,5,3),level)+'-'+level;
     }
     if(b.group==='swing')return swingStates.find(option=>option.value===swingValue(d.state))?.icon||visual.icon;
     return visual.icon;
@@ -513,10 +514,13 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     if(record&&!stateRecordMatches(record,d.state,recordStateFields(record))){viewedSavedStateId=null;record=null;}
     record=record||savedStateFor(d);
     const ready=!!record?.signal;
-    const status=ready?'Estado aprendido':record?'Sin señal':'Sin aprender';
-    return '<section class="state-capture-panel" aria-labelledby="current-state-title"><div class="state-capture-heading"><h2 id="current-state-title">'+h('Estado actual')+'</h2><span class="state-status '+(ready?'available':'missing')+'">'+h(status)+'</span></div><p class="state-summary">'+(fields.length?configurationHTML(d.state,fields):h('Todos los ajustes se controlan por separado.'))+'</p>'+
+    const guide=d.guide&&guideStatus(d);
+    const status=guide|| (ready?'Estado aprendido':record?'Sin señal':'Sin aprender');
+    return '<section class="state-capture-panel" aria-labelledby="current-state-title"><div class="state-capture-heading"><h2 id="current-state-title">'+h('Estado actual')+'</h2><span class="state-status '+(ready||guide?'available':'missing')+'">'+h(status)+'</span></div><p class="state-summary">'+(fields.length?configurationHTML(d.state,fields):h('Todos los ajustes se controlan por separado.'))+'</p>'+
       '<div class="state-capture-actions">'+(record?'<button class="btn primary" data-relearn-state="'+esc(record.id)+'">'+glyph('radio')+h(ready?'Reaprender señal':'Aprender señal del mando original')+'</button>'+(ready?'<button class="btn danger" data-clear-state-signal="'+esc(record.id)+'">'+glyph('trash')+h('Borrar señal')+'</button>':'')+'<button class="btn danger" data-delete-saved-state="'+esc(record.id)+'">'+glyph('trash')+h('Eliminar estado y entidad')+'</button>':fields.length?'<button class="btn primary" data-learn-state>'+glyph('radio')+h('Aprender estado')+'</button>':'')+
-      '</div>'+(!ready&&fields.length?'<p class="small muted state-capture-hint">'+h(record?'La entidad se conserva. Aprende una señal para volver a utilizar este estado.':!fields.includes('power')?'Prepara estos ajustes en el mando original y aprende la señal que los envía.':d.state.power?'Prepara estos mismos ajustes en el mando original y aprende la señal para guardar este estado.':'Aprende la señal de apagar del mando original.')+'</p>':'')+stateTable(d,record)+'</section>';
+      (d.type==='stateful'&&isAdmin?'<button class="btn" data-guided>'+h('Aprendizaje guiado')+'</button>':'')+
+      (d.guide&&guideActive(d)&&d.state.power&&isAdmin&&guide!=='Protocolo LG'&&record?.intent!=='adjust'?'<button class="btn" data-learn-adjust>'+h(findSavedState(d,d.state,fields,'adjust')?'Reaprender ajuste':'Aprender ajuste')+'</button>':'')+
+      '</div>'+(!guide&&!ready&&fields.length?'<p class="small muted state-capture-hint">'+h(record?'La entidad se conserva. Aprende una señal para volver a utilizar este estado.':!fields.includes('power')?'Prepara estos ajustes en el mando original y aprende la señal que los envía.':d.state.power?'Prepara estos mismos ajustes en el mando original y aprende la señal para guardar este estado.':'Aprende la señal de apagar del mando original.')+'</p>':'')+stateTable(d,record)+'</section>';
   }
   function stateTable(d,current) {
     if(!d.savedStates?.length)return '';
@@ -564,29 +568,30 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
       flushDeferredEnvelope();
     }
   }
-  function learnState(d,id) {
+  function learnState(d,id,intent="on") {
     if(!isAdmin||saveFailed){toast('No se puede iniciar el aprendizaje. Recarga el panel con permisos de administrador.');return;}
     if(signalBusy){toast('Hay un aprendizaje en curso. Espera a que termine.');return;}
-    const existing=id?(d.savedStates||[]).find(record=>record.id===id):savedStateFor(d);
+    const existing=id?(d.savedStates||[]).find(record=>record.id===id):intent==='adjust'?findSavedState(d,d.state,controlledStateFields(d),intent):savedStateFor(d);
+    if(existing)intent=existing.intent||'on';
     if(id&&!existing)return;
     const fields=existing?recordStateFields(existing):controlledStateFields(d);
     if(!fields.length){toast('Todos los ajustes se controlan por separado. No hay un estado general que aprender.');return;}
     const settings=existing?copy(existing.settings):projectState(d.state,fields),recordId=existing?.id||uid();
-    const initialName=existing?.name||configurationLabel(settings,fields);
+    const initialName=existing?.name||(intent==='adjust'?t('Ajuste')+' · '+configurationLabel(settings,fields.filter(f=>f!=='power')):configurationLabel(settings,fields));
     let capture=null;
     const readName=()=>$('#state-record-name').value.trim();
     const readEntity=()=>existing?existing.entity:proposedStateEntity(d,readName(),recordId);
     showModal(existing?'Reaprender señal del estado':'Aprender estado del mando original',
       field('Nombre del estado','<input id="state-record-name" maxlength="120" value="'+esc(initialName)+'">')+
       '<div class="state-entity"><span>'+h(existing?'Entidad':'Entidad que se guardará')+'</span><code id="state-record-entity">'+esc(existing?.entity||proposedStateEntity(d,initialName,recordId))+'</code></div>'+
-      '<p class="small">'+(!fields.includes('power')?h('Prepara estos ajustes en el mando original. Apunta al receptor y pulsa la tecla que envía estos ajustes sin cambiar las funciones independientes.'):h(settings.power?'Prepara estos ajustes en el mando original. Con el mando apagado, apunta a {emitter} y pulsa Encender para capturar esta configuración completa.':'Apunta el mando original a {emitter} y pulsa la tecla de apagar. Solo se guardará el estado Apagado.',{emitter:emitterFor(d.id)?.name||{i18n:'tu emisor'}}))+'</p>'+
+      '<p class="small">'+(intent==='adjust'?h('Con el mando encendido, prepara el ajuste anterior. Apunta al receptor y cambia al valor deseado sin pulsar Encender.'):!fields.includes('power')?h('Prepara estos ajustes en el mando original. Apunta al receptor y pulsa la tecla que envía estos ajustes sin cambiar las funciones independientes.'):h(settings.power?'Prepara estos ajustes en el mando original. Con el mando apagado, apunta a {emitter} y pulsa Encender para capturar esta configuración completa.':'Apunta el mando original a {emitter} y pulsa la tecla de apagar. Solo se guardará el estado Apagado.',{emitter:emitterFor(d.id)?.name||{i18n:'tu emisor'}}))+'</p>'+
       '<div class="state-learn-status listening" id="state-learn-status" role="status" aria-live="polite"><span class="state-learn-symbol">'+glyph('radio')+'</span><strong>'+h('Preparado para recibir la señal')+'</strong><span>'+h('El estado se guardará al recibirla y pulsar «{action}».',{action:{i18n:existing?'Guardar señal':'Guardar estado'}})+'</span></div>'+
       ("<button type=\"button\" class=\"btn\" id=\"retry-state-capture\" hidden>"+h("Volver a escuchar")+"</button><button type=\"button\" class=\"btn\" id=\"test-state-capture\" hidden>"+h("Probar señal")+"</button><p id=\"form-error\" class=\"warning\" role=\"alert\" hidden></p>"),
       [{label:'Cancelar'},{label:existing?'Guardar señal':'Guardar estado',className:'primary',run:async()=>{
         if(!capture){formError('Recibe una señal antes de guardar el estado.');return;}
         const name=readName();if(!name){formError('Escribe un nombre para el estado.');return;}
         d.savedStates=d.savedStates||[];
-        const matched=savedStateFor(d,settings,fields);
+        const matched=intent==='adjust'?findSavedState(d,settings,fields,intent):savedStateFor(d,settings,fields);
         if(existing){
           const current=d.savedStates.find(record=>record.id===recordId);
           if(!current){formError('Este estado ya no está guardado.');return;}
@@ -594,7 +599,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
         }else if(matched){
           matched.name=name;matched.signal=copy(capture);matched.updatedAt=new Date().toISOString();
         }else{
-          d.savedStates.push({id:recordId,name,entity:readEntity(),settings:copy(settings),controlled_fields:[...fields],signal:copy(capture),createdAt:new Date().toISOString()});
+          d.savedStates.push({id:recordId,name,...(intent==='adjust'?{intent}:{}),entity:readEntity(),settings:copy(settings),controlled_fields:[...fields],signal:copy(capture),createdAt:new Date().toISOString()});
         }
         if(await persist()){closeModal();render();toast(existing?'Señal del estado actualizada.':'Estado guardado.');}
       }}],()=>{
@@ -605,7 +610,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
           if(signalBusy||modalSignal.aborted)return;
           const status=$('#state-learn-status'),retry=$('#retry-state-capture'),test=$('#test-state-capture');
           retry.hidden=true;test.hidden=true;save.disabled=true;
-          status.classList.remove('available');status.classList.add('listening');status.innerHTML='<span class="state-learn-symbol">'+glyph('radio')+'</span><strong>'+h('Escuchando el mando original')+'</strong><span>'+h('Apunta al receptor y pulsa {key} en el mando original.',{key:{i18n:!fields.includes('power')?'la tecla correspondiente':settings.power?'Encender':'Apagar'}})+'</span>';
+          status.classList.remove('available');status.classList.add('listening');status.innerHTML='<span class="state-learn-symbol">'+glyph('radio')+'</span><strong>'+h('Escuchando el mando original')+'</strong><span>'+h('Apunta al receptor y pulsa {key} en el mando original.',{key:{i18n:intent==='adjust'||!fields.includes('power')?'la tecla correspondiente':settings.power?'Encender':'Apagar'}})+'</span>';
           try{
             const result=await captureSignal(d,recordId,'press',modalSignal);
             if(disposed||modalSignal.aborted)return;
@@ -667,25 +672,27 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
   }
   function adoptCommandEnvelope(result,d,sourceId) {
     const emitter=result?.model?.emitters?.find(item=>item.sourceId===sourceId&&item.devices?.some(device=>device.id===d.id));
-    const state=emitter?.devices.find(device=>device.id===d.id)?.studio?.state;
+    const studio=emitter?.devices.find(device=>device.id===d.id)?.studio,state=studio?.state;
     if(!Number.isInteger(result?.revision)||!state||typeof state.power!=='boolean'||!modes.some(option=>option.value===state.mode)||
-      !Number.isInteger(state.temperature)||state.temperature<temperatureRange.min||state.temperature>temperatureRange.max||
+      !(studio.limits?
+        Number.isInteger(state.temperature*2)&&state.temperature>=1&&state.temperature<=99:
+        Number.isInteger(state.temperature)&&state.temperature>=temperatureRange.min&&state.temperature<=temperatureRange.max)||
       !fans.some(option=>option.value===state.fan)||!swingStates.some(option=>option.value===state.swing))throw new Error('No se ha podido confirmar el estado del mando. Recarga el panel antes de continuar.');
     const canonical=importModel(result.model,model.selected);
     if(!canonical.emitters.every(item=>item.devices.every(validateDevice)))throw new Error('No se ha podido confirmar la configuración del mando. Recarga el panel antes de continuar.');
     confirmedWire=copy(result.model);revision=result.revision;catalog=result.catalog||catalog;model=canonical;
     d.state=copy(state);
   }
-  async function commitState(d,message,transmit) {
+  async function commitState(d,message,transmit,action="adjust") {
     if(independentSending){toast('Espera a que termine el envío.');return false;}
     const state=copy(d.state),fields=controlledStateFields(d),sourceId=emitterFor(d.id)?.sourceId,locked=transmit&&fields.length>0;
     if(locked)independentSending=true;
     render();
     try{return await persist(async()=>{
       if(!transmit||!fields.length){toast(message);return true;}
-      if(!savedStateFor(d,state,fields)?.signal){clearActionError();return false;}
-      const result=await api.call('send_state',{device_id:d.id,state,controlled_fields:fields});
-      if(disposed)return false;
+      const guided=d.guide&&guideActive(d);if(!guided&&((d.guide&&action!=='on'&&action!=='off')||!savedStateFor(d,state,fields)?.signal)){clearActionError();return false;}
+      const result=await api.call('send_state',{device_id:d.id,state,controlled_fields:fields,...(guided?{action,expected_revision:revision}:{})});
+      if(disposed||result.status==='unlearned')return false;
       adoptCommandEnvelope(result,d,sourceId);render();
       toast(t('Señal enviada')+' · '+message+' · '+t('Estado estimado'));return true;
     });}finally{if(locked)independentSending=false;}
@@ -720,11 +727,12 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
   async function sendCurrentState(d) {
     const state=copy(d.state),fields=controlledStateFields(d,state),sourceId=emitterFor(d.id)?.sourceId;
     if(!fields.length){toast('Todos los ajustes se controlan por separado. No hay una señal de ajustes del mando que enviar.');return false;}
-    if(!savedStateFor(d,state,fields)?.signal){toast('Sin señal. Aprende primero estos ajustes del mando.');return false;}
+    const guided=d.guide&&guideActive(d),action=state.power?'adjust':'off';
+    if(!guided&&((d.guide&&action==='adjust')||!savedStateFor(d,state,fields)?.signal)){toast('Sin señal. Aprende primero estos ajustes del mando.');return false;}
     independentSending=true;
     try{return await queuePhysical(async()=>{
-      const result=await api.call('send_state',{device_id:d.id,state,controlled_fields:fields});
-      if(disposed)return false;
+      const result=await api.call('send_state',{device_id:d.id,state,controlled_fields:fields,...(guided?{action,expected_revision:revision}:{})});
+      if(disposed||result.status==='unlearned')return false;
       adoptCommandEnvelope(result,d,sourceId);render();toast('Señal de ajustes del mando enviada · Estado estimado');return true;
     });}finally{independentSending=false;}
   }
@@ -767,18 +775,18 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     if(b.action==='send_state')return sendCurrentState(d);
     const s=d.state,fields=controlledStateFields(d,{...d.state,power:true}),field=actionStateField(b),separate=field&&!fields.includes(field);
     const separateHint=' · '+t('Este ajuste se controla por separado. Configura su señal independiente o vuelve sus controles a Ajustes del mando.');let label=t('Ajustes actualizados');
-    if (b.action==='power_on') {s.power=true;return commitState(d,t('Encendido')+' · '+stateText(d)+(separate?separateHint:''),!separate);}
-    if (b.action==='power_off') {s.power=false;return commitState(d,t('Apagado')+(separate?separateHint:''),!separate);}
+    if (b.action==='power_on') {s.power=true;return commitState(d,t('Encendido')+' · '+stateText(d)+(separate?separateHint:''),!separate,'on');}
+    if (b.action==='power_off') {s.power=false;return commitState(d,t('Apagado')+(separate?separateHint:''),!separate,'off');}
     if (b.action==='temp_up'||b.action==='temp_down') {
       if (!temperatureAvailable(d)) {toast('Este modo no permite ajustar la temperatura.');return false;}
-      const next=clamp(s.temperature+(b.action==='temp_up'?1:-1),temperatureRange.min,temperatureRange.max,24);
+      const next=d.limits?limitTarget(d,b.action==='temp_up'?1:-1):clamp(s.temperature+(b.action==='temp_up'?1:-1),temperatureRange.min,temperatureRange.max,24);
       if(next===s.temperature){toast('Límite de temperatura: {temperature} °C.',{temperature:locale.number(s.temperature)});return false;}s.temperature=next;label=t('Temperatura {temperature} °C',{temperature:locale.number(s.temperature)});
-    } else if(b.action==='set_mode' && modes.some(v=>v.value===b.value)){s.mode=b.value;label=t('Modo {mode}',{mode:t(currentMode(s).name).toLocaleLowerCase(locale.language)});}
+    } else if(b.action==='set_mode' && modes.some(v=>v.value===b.value)){s.mode=b.value;if(d.limits)s.temperature=limitTarget(d,0);label=t('Modo {mode}',{mode:t(currentMode(s).name).toLocaleLowerCase(locale.language)});}
     else if(b.action==='set_fan' && fans.some(v=>v.value===b.value)){s.fan=b.value;label=fanDescription(s.fan);}
     else if(b.action==='set_swing'&&swingStates.some(option=>option.value===b.value)){s.swing=b.value;label=swingDescription(s);}
     else if(b.action==='swing'){s.swing=swingValue(s)==='auto'?'off':'auto';label=swingDescription(s);}
     else {toast('Esta función todavía no tiene una acción asignada.');return false;}
-    return commitState(d,label+(separate?separateHint:!s.power&&fields.includes('power')?' · '+t('Preparado para el próximo encendido'):''),!separate&&(s.power||!fields.includes('power')));
+    return commitState(d,label+(separate?separateHint:!s.power&&fields.includes('power')?' · '+t('Preparado para el próximo encendido'):''),!separate&&(s.power||!fields.includes('power')),({temp_up:'up',temp_down:'down',set_mode:'mode',set_fan:'fan'})[b.action]||'swing');
   }
   function openGroup(d,b) {
     let choices=[];
@@ -788,7 +796,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
       return {...choice,...node,uiLabel:choice.name,icon:choice.icon,action:'learned',selected:(b.group==='swing'?swingValue(d.state):d.state[b.group])===choice.value,unlearned:!ready};
     });
     else if(b.group==='mode') choices=modes.map(v=>({...v,action:'set_mode',selected:d.state.mode===v.value}));
-    else if(b.group==='fan') choices=fanChoices(b).map(v=>({...v,icon:v.value==='auto'?'auto':'fan-speed-'+clamp(b.fanSpeedCount,2,5,3)+'-'+fans.indexOf(v),action:'set_fan',selected:d.state.fan===v.value}));
+    else if(b.group==='fan') choices=fanChoices(b).map(v=>({...v,icon:v.value==='auto'?'auto':'fan-speed-'+clamp(b.fanSpeedCount,1,5,3)+'-'+fans.indexOf(v),action:'set_fan',selected:d.state.fan===v.value}));
     else if(b.group==='swing') choices=swingChoices(b).map(option=>({...option,action:'set_swing',selected:swingValue(d.state)===option.value}));
     else choices=(b.children || []).map(child=>typeof child==='string'?({value:'',action:child,name:actionOptions.find(v=>v.value===child)?.name || 'Función',icon:({power_on:'power',power_off:'power-off',temp_up:'plus',temp_down:'minus',swing:'swing'})[child] || 'remote'}):child);
     if(!choices.length){toast('Edita esta carpeta para añadir sus botones.');return;}
@@ -822,7 +830,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     const source=emitterFor(d.id);
     showModal('Duplicar dispositivo',field('Nombre del nuevo dispositivo','<input id="duplicate-name" maxlength="70" value="'+esc(t('{name} copia',{name:d.name}))+'">')+field('Emisor de destino','<select id="duplicate-emitter">'+selectOptions(model.emitters.map(emitter=>({value:emitter.id,name:emitter.name})),source.id,false)+'</select>')+("<p class=\"small muted\">"+h("Se crearán entidades nuevas. El original conservará sus identificadores y automatizaciones. En otro emisor tendrás que aprender de nuevo las señales.")+"</p><p id=\"form-error\" class=\"warning\" hidden></p>"),[{label:'Cancelar'},{label:'Crear duplicado',className:'primary',run:async()=>{
       const name=$('#duplicate-name').value.trim(),destination=model.emitters.find(emitter=>emitter.id===$('#duplicate-emitter').value);if(!name||!destination){formError('Escribe un nombre y selecciona un emisor.');return;}
-      const next=copy(d),same=destination.sourceId===source.sourceId;next.id=uid();next.name=name;next._functions=[];
+      const next=copy(d),same=destination.sourceId===source.sourceId;next.id=uid();next.name=name;next._functions=[];delete next.guide;
       const rewrite=node=>{if(!node)return;const legacySwitch=node._existingType==='switch';node.id=uid();delete node.entity;delete node._existingType;if(legacySwitch&&next.type==='stateful')node._existingType='switch';node.on=null;node.activeSide=0;if(!same){node.signal_refs={};node.signals={};node.actions?.forEach(side=>delete side.signal);}if(node.type==='group'&&node.group==='custom')(node.children||[]).forEach(rewrite);(node.independentActions||[]).forEach(rewrite);};
       next.rows.forEach(row=>{row.id=uid();(row.cells||[]).forEach(rewrite);});
       (next.savedStates||[]).forEach(record=>{record.id=uid();delete record.entity;if(!same){record.signal=null;record.signal_refs={};}});
@@ -1090,15 +1098,15 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
         const groups=[{value:'mode',name:'Modos del aire'},{value:'fan',name:'Velocidades del ventilador'},{value:'swing',name:'Posiciones y oscilación'},{value:'custom',name:'Botones personalizados'}];
         const official=['mode','fan','swing'].includes(draft.group);
         draft.sendMode=draft.sendMode==='independent'?'independent':'settings';
-        if(draft.group==='fan'){draft.fanSpeedCount=clamp(draft.fanSpeedCount,2,5,3);draft.fanAuto=draft.fanAuto!==false;}
-        if(draft.group==='swing'){draft.swingPositionCount=clamp(draft.swingPositionCount,1,6,6);draft.swingAuto=draft.swingAuto!==false;draft.swingOff=draft.swingOff!==false;}
+        if(draft.group==='fan'){draft.fanSpeedCount=clamp(draft.fanSpeedCount,1,5,3);draft.fanAuto=draft.fanAuto!==false;}
+        if(draft.group==='swing'){draft.swingPositionCount=clamp(draft.swingPositionCount,0,6,6);draft.swingAuto=draft.swingAuto!==false;draft.swingOff=draft.swingOff!==false;}
         if(official)ensureIndependentActions(draft);
-        target.innerHTML=field('Contenido de la carpeta','<select id="group-kind">'+selectOptions(groups,draft.group)+'</select>')+(official?field('Cómo envía la señal','<select id="group-send-mode">'+selectOptions([{value:'settings',name:'Ajustes del mando'},{value:'independent',name:'Acción independiente'}],draft.sendMode)+'</select>')+'<p class="muted small">'+h(draft.sendMode==='independent'?'Cada opción envía su propia señal. Si algún control de este ajuste es independiente, el ajuste queda fuera del estado general.':'Cada opción cambia el ajuste del mando y utiliza la señal del estado completo que corresponda.')+'</p>':'')+(draft.group==='custom'?'<div id="folder-children" class="stack"></div>':draft.group==='fan'?field('Cantidad de velocidades','<select id="fan-speed-count">'+selectOptions([2,3,4,5].map(n=>({value:String(n),name:String(n)})),String(draft.fanSpeedCount))+'</select>')+checkField('fan-auto','Tiene modo automático',draft.fanAuto):draft.group==='swing'?field('Cantidad de posiciones fijas','<select id="swing-position-count">'+selectOptions([1,2,3,4,5,6].map(n=>({value:String(n),name:String(n)})),String(draft.swingPositionCount))+'</select>')+checkField('swing-auto','Tiene oscilación automática',draft.swingAuto)+checkField('swing-off','Permite desactivar la oscilación',draft.swingOff):("<p class=\"muted small\">"+h("La carpeta abre una tarjeta centrada con las opciones del mando.")+"</p>"));
+        target.innerHTML=field('Contenido de la carpeta','<select id="group-kind">'+selectOptions(groups,draft.group)+'</select>')+(official?field('Cómo envía la señal','<select id="group-send-mode">'+selectOptions([{value:'settings',name:'Ajustes del mando'},{value:'independent',name:'Acción independiente'}],draft.sendMode)+'</select>')+'<p class="muted small">'+h(draft.sendMode==='independent'?'Cada opción envía su propia señal. Si algún control de este ajuste es independiente, el ajuste queda fuera del estado general.':'Cada opción cambia el ajuste del mando y utiliza la señal del estado completo que corresponda.')+'</p>':'')+(draft.group==='custom'?'<div id="folder-children" class="stack"></div>':draft.group==='fan'?field('Cantidad de velocidades','<select id="fan-speed-count">'+selectOptions([1,2,3,4,5].map(n=>({value:String(n),name:String(n)})),String(draft.fanSpeedCount))+'</select>')+checkField('fan-auto','Tiene modo automático',draft.fanAuto):draft.group==='swing'?field('Cantidad de posiciones fijas','<select id="swing-position-count">'+selectOptions([0,1,2,3,4,5,6].map(n=>({value:String(n),name:String(n)})),String(draft.swingPositionCount))+'</select>')+checkField('swing-auto','Tiene oscilación automática',draft.swingAuto)+checkField('swing-off','Permite desactivar la oscilación',draft.swingOff):("<p class=\"muted small\">"+h("La carpeta abre una tarjeta centrada con las opciones del mando.")+"</p>"));
         $('#group-kind')?.addEventListener('change',event=>{draft.group=event.target.value;if(draft.group==='swing'&&['folder','wind'].includes(draft.icon)){draft.icon='swing';$('#button-icon').value='swing';$('#button-icon').dispatchEvent(new Event('change',{bubbles:true}));}renderActionFields();preview();},{signal:modalAbort.signal});
         $('#group-send-mode')?.addEventListener('change',event=>{draft.sendMode=event.target.value;renderActionFields();},{signal:modalAbort.signal});
-        $('#fan-speed-count')?.addEventListener('change',event=>{draft.fanSpeedCount=clamp(event.target.value,2,5,3);renderActionFields();preview();},{signal:modalAbort.signal});
+        $('#fan-speed-count')?.addEventListener('change',event=>{draft.fanSpeedCount=clamp(event.target.value,1,5,3);renderActionFields();preview();},{signal:modalAbort.signal});
         $('input[name="fan-auto"]',target)?.addEventListener('change',event=>{draft.fanAuto=event.target.checked;renderActionFields();},{signal:modalAbort.signal});
-        $('#swing-position-count')?.addEventListener('change',event=>{draft.swingPositionCount=clamp(event.target.value,1,6,6);renderActionFields();},{signal:modalAbort.signal});
+        $('#swing-position-count')?.addEventListener('change',event=>{draft.swingPositionCount=clamp(event.target.value,0,6,6);renderActionFields();},{signal:modalAbort.signal});
         $('input[name="swing-auto"]',target)?.addEventListener('change',event=>{draft.swingAuto=event.target.checked;renderActionFields();},{signal:modalAbort.signal});
         $('input[name="swing-off"]',target)?.addEventListener('change',event=>{draft.swingOff=event.target.checked;renderActionFields();},{signal:modalAbort.signal});
         if(draft.group==='custom')renderChildren();
@@ -1183,6 +1191,16 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     if(!isAdmin&&!target.dataset.open&&!target.dataset.button&&!target.hasAttribute('data-home')&&!target.dataset.viewSavedState&&!target.dataset.copyStateEntity){toast('Necesitas permisos de administrador para editar IR Pro.');return;}
     if(target.dataset.open){model.selected=target.dataset.open;view='remote';editing=false;render();return;}
     const d=selected();if(!d)return;
+    if(target.hasAttribute('data-guided')){
+      if(signalBusy||pendingSaves){toast('Espera a que termine la operación en curso.');return;}
+      const sourceId=emitterFor(d.id).sourceId,expected_revision=revision;
+      openGuide({d,locale,modes,fans,showModal,modalBody,modalFoot,h,field,checkField,selectOptions,glyph,bindText,
+        signal:()=>modalAbort.signal,capture:signal=>captureSignal(d,uid(),'press',signal),
+        request:(operation,data)=>queueRequest(()=>api.call('guided',{operation,device_id:d.id,expected_revision,...data})),
+        finish:result=>{if(disposed)return;adoptCommandEnvelope(result,d,sourceId);closeModal();render();}});
+      return;
+    }
+    if(target.hasAttribute('data-learn-adjust')){learnState(d,null,'adjust');return;}
     if(target.hasAttribute('data-learn-state')){learnState(d);return;}
     if(target.dataset.relearnState){learnState(d,target.dataset.relearnState);return;}
     if(target.dataset.clearStateSignal){clearStateSignal(d,target.dataset.clearStateSignal);return;}

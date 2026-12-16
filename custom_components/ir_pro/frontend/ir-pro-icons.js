@@ -12,7 +12,7 @@ function irConceptSwingIcon(position){return irConceptSwingOutlet+irConceptSwing
 function irConceptFanSpeedIcon(total,level){
   const gap=1.5,width=Math.min(4,(20-gap*(total-1))/total),start=(24-(width*total+gap*(total-1)))/2;
   return Array.from({length:total},(_,index)=>{
-    const height=6+12*index/(total-1),x=start+index*(width+gap);
+    const height=total===1?12:6+12*index/(total-1),x=start+index*(width+gap);
     return '<rect x="'+Number(x.toFixed(3))+'" y="'+Number((21-height).toFixed(3))+'" width="'+Number(width.toFixed(3))+'" height="'+Number(height.toFixed(3))+'" rx=".55" fill="currentColor" stroke="none" opacity="'+(index<level?'1':'.18')+'"/>';
   }).join('');
 }
@@ -70,7 +70,7 @@ swing:irConceptSwingIcon(),
 };
 export function icon(name){
   const aliases={droplets:'droplet',lightbulb:'light'};name=aliases[name]||name;
-  const speed=/^fan-speed-([2-5])-([1-5])$/.exec(String(name));
+  const speed=/^fan-speed-([1-5])-([1-5])$/.exec(String(name));
   const paths=speed&&Number(speed[2])<=Number(speed[1])?irConceptFanSpeedIcon(Number(speed[1]),Number(speed[2])):(irConceptIconPaths[name]||irConceptIconPaths.remote);
   return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'+paths+'</svg>';
 }

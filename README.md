@@ -28,7 +28,7 @@ IR Pro makes the recording's meaning explicit:
 
 For example, an air conditioner can use **Remote settings** for mode, temperature, fan and power, while swing and light remain **Independent actions**. Changing swing then uses its own learned command. Swing is excluded from the combined recording's name and matching fields instead of creating unnecessary complete-state combinations.
 
-**IR Pro organizes and replays signals you teach it. It does not decode unknown protocols or generate combinations you have never learned.** Learn the combinations you need; if a matching recording is missing, IR Pro does not substitute another signal.
+**Guided learning** checks the signals themselves. A supported LG2 remote can generate additional combinations. Other remotes can keep the exact captures and learn more as needed.
 
 ## One remote, different kinds of controls
 
@@ -44,9 +44,23 @@ For example, an air conditioner can use **Remote settings** for mode, temperatur
 
 The interface follows the Home Assistant user's language: **English and Spanish** are available, with English as the fallback. Number formatting follows the selected interface language. Your remote names, labels and entity IDs are not translated or renamed automatically.
 
+### Guided learning for an air conditioner
+
+Open **Guided learning** under **Current state**. Set up power, mode, temperature and fan as remote settings. Use independent swing for the LG2 test. No brand entry is required.
+
+1. Choose Cool or Heat with whole-degree steps and three or five fan speeds for LG2 detection. Set automatic fan, fixed swing positions, continuous movement and stop to match your remote. The total is shown before you start.
+2. Select **Start**. Prepare changes while facing away from the receiver. Point at the receiver only for the requested press. Repeat **Previous step** as often as needed. A green flash confirms reception only.
+3. Review the result and select **Save**. You can deactivate the profile later. Existing states and entities remain available. Independent swing captures only fill empty slots.
+
+**LG protocol recognized** means the climate packets matched the expected timing, checksum and commands, including power on and adjustment at the same target. IR Pro generates supported commands on demand (whole degrees from 16 to 30 °C). With the remote off, changing temperature just prepares the next start. Test the response of the actual unit before relying on automation.
+
+**Partial learning** saves matching actions without guessing missing codes. Use **Learn state** for a power-on recording and **Learn adjustment** with the remote already on. Both can coexist at the same target. Repeat incompatible steps before saving or they will be skipped. Individual state entities always replay their own recordings.
+
+Detection reads the [Broadlink learned codes](https://www.home-assistant.io/integrations/broadlink/#learned-codes-storage-location) locally for the receiver and samples you selected. It never writes to the Broadlink file. If the file is unavailable, the profile uses native captures only. The protocol is documented by [ESPHome](https://github.com/esphome/esphome/blob/dev/esphome/components/climate_ir_lg/climate_ir_lg.cpp).
+
 ### Learn a complete state
 
-IR Pro lets you set **16–30 °C** in Heat, Cool and Auto. Dry and Fan have no target temperature. Only learn combinations your physical remote supports. Existing recordings keep their signals and entity IDs.
+The default range in Heat, Cool and Auto is **16–30 °C**. Use **Guided learning → Save limits** for other ranges or half-degree steps, including different limits per mode. Dry and Fan have no target temperature. Only choose settings supported by the physical remote. Saved signals and entity IDs stay intact.
 
 1. Set the desired combination in IR Pro, for example **Heat · 24 °C · Fan 3**. Configure the same settings on the original remote.
 2. Select **Learn state**. The suggested state name is editable.
@@ -54,7 +68,7 @@ IR Pro lets you set **16–30 °C** in Heat, Cool and Auto. Dry and Fan have no 
 4. Save when the signal arrives. Testing it is optional.
 5. New states appear at the top of the table next to their `button` entities. Copy an entity ID for an automation or script.
 
-Each combination has one active recording. During **Relearn signal**, select **Cancel** to stop listening and try again. After reception, **Cancel** discards the new capture. Only **Save signal** replaces the previous recording, keeping the same entity.
+During **Relearn signal**, select **Cancel** to stop listening and try again. After reception, **Cancel** discards the new capture. Only **Save signal** replaces the previous recording, keeping the same entity.
 
 <img src="docs/images/state-learning-en.jpg" alt="Learn state dialog with an editable suggested name, the entity to be created and an active listening indicator" width="720">
 
@@ -62,7 +76,7 @@ Each combination has one active recording. During **Relearn signal**, select **C
 
 **Off is one state.** It does not need a separate recording for every temperature, mode or fan speed. Preparing other settings while the remote is off does not turn the appliance on.
 
-The **Send remote settings signal** action resends the recording matching the current settings without changing them first. It is available on a button, either side of a dual-action button, or a custom folder child. It respects independent settings and uses the off recording when power is off. No matching learned state means no infrared transmission.
+**Send remote settings signal** uses the current settings. With a guided profile active it requests an adjustment when on, or off when off. Without a matching command IR Pro sends nothing. Independent controls keep their own signals.
 
 Learn independent commands inside their function or folder editor. They have their own signals and entities, and do not appear in the complete-state table. After a successful send, only their declared setting changes in the estimated display. This behavior also supports independent power or temperature controls when that matches the physical protocol.
 
@@ -111,7 +125,7 @@ Changes are stored in Home Assistant rather than browser storage. Transmitter se
 
 - **Broadlink support:** learning and sending currently use Broadlink `remote` entities. Other IR adapters are not supported yet.
 - **Estimated appliance state:** ordinary IR communication provides no delivery confirmation. The display represents IR Pro's estimated settings, not a measurement of the appliance. Operating the original remote outside a learning session does not automatically synchronize IR Pro. This one-way limitation also applies to [IR climate control without a supported receiver](https://esphome.io/components/climate/climate_ir/).
-- **Learned combinations:** each required complete state must be captured from the original remote. IR Pro does not provide a universal protocol database, automatic protocol decoding or an automatically generated `climate` entity.
+- Guided generation is limited to verified LG2 28-bit profiles. IR Pro does not create a Home Assistant climate entity or an entity for every generated combination.
 - **Explicit transmissions:** loading, saving, duplicating and restarting do not send IR automatically. A capture can be saved immediately. IR Pro checks Broadlink's stored command with zero repetitions, without emitting IR; testing the appliance's response remains optional.
 - **Room sensors:** temperature and humidity are discovered on the transmitter's Home Assistant device, not from hard-coded entity names or arbitrary room sensors. Only available readings are shown.
 - **Copies:** duplicating preserves layout and presentation. Signals can be reused on the same transmitter. A copy under another transmitter must learn its signals there; Broadlink's stored codes are not transferred. Existing remotes cannot be moved between transmitters.

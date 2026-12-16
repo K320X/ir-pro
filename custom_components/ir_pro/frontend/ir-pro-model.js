@@ -45,9 +45,9 @@ export function stateRecordMatches(record,state,fields) {
   const stored=recordStateFields(record);
   return !!stored&&JSON.stringify(stored)===JSON.stringify(fields)&&scopedStateKey(record.settings,stored)===scopedStateKey(state,fields);
 }
-export function findSavedState(device,state=device.state,fields=controlledStateFields(device,state)) {
+export function findSavedState(device,state=device.state,fields=controlledStateFields(device,state),intent="on") {
   if(!fields.length)return undefined;
-  const matches=(device.savedStates||[]).filter(record=>stateRecordMatches(record,state,fields));
+  const matches=(device.savedStates||[]).filter(record=>(record.intent||"on")===intent&&stateRecordMatches(record,state,fields));
   const explicit=matches.filter(record=>Object.hasOwn(record,'controlled_fields'));
   const candidates=explicit.length?explicit:matches;
   return candidates.length===1?candidates[0]:undefined;
@@ -75,7 +75,7 @@ export function importModel(wire,selected='') {
     const target={...clone(emitter),devices:[]};
     for(const device of emitter.devices||[]) {
       const metadata=device.studio||{};
-      const result={id:device.id,name:device.name,icon:device.icon||'remote',type:metadata.type||'simple',state:{power:false,mode:'cool',temperature:24,fan:'auto',swing:'off',...metadata.state},rows:clone(metadata.rows||[]),savedStates:clone(metadata.savedStates||[]),_functions:clone(device.functions||[])};
+      const result={...(metadata.limits?{limits:clone(metadata.limits)}:{}),...(metadata.guide?{guide:clone(metadata.guide)}:{}),id:device.id,name:device.name,icon:device.icon||'remote',type:metadata.type||'simple',state:{power:false,mode:'cool',temperature:24,fan:'auto',swing:'off',...metadata.state},rows:clone(metadata.rows||[]),savedStates:clone(metadata.savedStates||[]),_functions:clone(device.functions||[])};
       const canonical=new Map(result._functions.map(fn=>[fn.key,fn]));
       if(!result.rows.length) {
         const buttons=new Map(result._functions.map(fn=>[fn.key,{id:fn.key,name:fn.name,showName:fn.showName!==false,icon:fn.icon||'remote',color:fn.color||'#56c4ed',type:fn.type==='switch'?'dual':'button',action:'learned',...(fn.type==='switch'?{actions:[{name:'Apagado',icon:fn.icon||'power-off',color:fn.color||'#ff8b80',showName:fn.showName!==false,action:'learned'},{name:'Encendido',icon:fn.icon||'power',color:fn.color||'#6cd9a2',showName:fn.showName!==false,action:'learned'}]}:{})}]));
@@ -118,7 +118,7 @@ export function exportModel(model) {
       else if(node.type==='dual'&&(node._existingType==='switch'||(!(node.learnedActions||[]).length&&node.actions?.length===2&&node.actions.every(side=>side.action==='learned'))))add(node,'switch',node.signal_refs||{});
     }
     for(const record of device.savedStates||[])add(record,'button',record.signal?.kind==='learned'?{press:record.signal.id}:record.signal_refs||{});
-    const studio={type:device.type,state:clone(device.state),rows:clone(device.rows),savedStates:clone(device.savedStates||[]).map(record=>({...record,signal_refs:record.signal?.kind==='learned'?{press:record.signal.id}:record.signal_refs||{}}))};
+    const studio={...(device.limits?{limits:clone(device.limits)}:{}),type:device.type,state:clone(device.state),rows:clone(device.rows),savedStates:clone(device.savedStates||[]).map(record=>({...record,signal_refs:record.signal?.kind==='learned'?{press:record.signal.id}:record.signal_refs||{}}))};
     const placed=new Set();
     const layoutRows=device.rows.filter(row=>row.type==='buttons').map(row=>({id:row.id,columns:row.columns,height:row.height,cells:row.cells.map(node=>{if(seen.has(node?.id)&&!placed.has(node.id)){placed.add(node.id);return node.id;}return null;})}));
     // Canonical layout also indexes learned children and state entities. Their
@@ -133,6 +133,9 @@ export function reconcileCanonical(model,wire,requested) {
   for(const emitter of wire.emitters||[])for(const device of emitter.devices||[]) {
     const target=model.emitters.flatMap(item=>item.devices).find(item=>item.id===device.id);if(!target)continue;
     target._functions=clone(device.functions||[]);
+    if(device.studio?.limits)target.limits=clone(device.studio.limits);
+    if(device.studio?.guide)target.guide=clone(device.studio.guide);
+    else delete target.guide;
     const canonical=new Map(target._functions.map(fn=>[fn.key,fn]));
     for(const node of nodes(target)){const fn=canonical.get(node.id);if(fn){node.entity=fn.entity;node._existingType=fn.type;node.on=fn.on;
       if(independentStateEffect(fn))node.state_effect=clone(fn.state_effect);
