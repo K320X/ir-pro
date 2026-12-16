@@ -1,7 +1,7 @@
 """Constants for IR Pro."""
 
 DOMAIN = "ir_pro"
-VERSION = "1.2.1"
+VERSION = "1.2.2"
 STORAGE_VERSION = 1
 STORAGE_KEY = "ir_pro"
 PLATFORMS = ["button", "switch"]

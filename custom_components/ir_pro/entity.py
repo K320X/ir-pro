@@ -74,8 +74,26 @@ class IRProEntity(Entity):
         return {"ir_pro_function": self.key,
                 "source_entity_id": source.entity_id if source else None}
 
+    def _reported_values(self):
+        """Only these IR Pro values affect the HA entity, regardless of panel state."""
+        found = self.manager.find_function(self.key)
+        if not found:
+            return None
+        emitter, _, fn = found
+        source = self.manager.registry.async_get(emitter["sourceId"])
+        return (source.entity_id if source else None, self.available, fn["name"], fn["icon"], fn.get("on"))
+
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
+        previous = self._reported_values()
+
+        def write_if_changed():
+            nonlocal previous
+            current = self._reported_values()
+            if current is not None and current != previous:
+                self.async_write_ha_state()
+                previous = current
+
         self.async_on_remove(self.manager.async_add_listener(
-            self.async_write_ha_state, preset=self.key.startswith("preset:"),
+            write_if_changed, preset=self.key.startswith("preset:"),
         ))

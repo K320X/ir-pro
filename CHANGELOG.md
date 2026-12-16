@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.2
+
+- Prevent Home Assistant event queue overload at startup and when registering a large set of state buttons. Group related updates and only report changed entity values.
+- Keep ambient readings live in the panel. Availability changes affect the buttons of the corresponding transmitter. Existing remotes, signals and automation IDs are preserved.
+
 ## 1.2.1
 
 - Duplicate a complete remote in one step, including guided learning, supported state buttons, independent actions and learned signals. New entities use the destination transmitter and remote names.

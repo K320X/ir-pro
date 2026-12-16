@@ -1,4 +1,4 @@
-import {messages} from './ir-pro-translations.js?v=1.2.1';
+import {messages} from './ir-pro-translations.js?v=1.2.2';
 
 export function normalizeLanguage(language) {
   return typeof language==='string'&&language.trim().toLowerCase().replaceAll('_','-').split('-')[0]==='es'?'es':'en';

@@ -86,18 +86,23 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         await self.manager.async_start()
         self.hass.states.values["remote.ir_salon"].state = "unavailable"
         await self.hass.bus.async_fire("state_changed", {"entity_id": "remote.ir_salon"})
+        await asyncio.sleep(0)
         self.hass.states.values["remote.ir_salon"].state = "on"
         await self.hass.bus.async_fire("state_changed", {"entity_id": "remote.ir_salon"})
+        await asyncio.sleep(0)
         self.assertEqual(updates, [(loop_thread, False), (loop_thread, True)])
 
         await self.hass.bus.async_fire("state_changed", {"entity_id": "sensor.unrelated"})
+        await asyncio.sleep(0)
         self.assertEqual(len(updates), 2)
         await self.hass.bus.async_fire("entity_registry_updated", {"entity_id": "remote.ir_salon"})
+        await asyncio.sleep(0)
         self.assertEqual(updates[-1], (loop_thread, True))
         self.assertEqual(len(updates), 3)
 
         await self.manager.async_unload()
         await self.hass.bus.async_fire("state_changed", {"entity_id": "remote.ir_salon"})
+        await asyncio.sleep(0)
         self.assertEqual(len(updates), 3)
         self.assertTrue(all(not listeners for listeners in self.hass.bus.listeners.values()))
         self.assertEqual(self.hass.services.calls, [])

@@ -1,5 +1,5 @@
-import {icon} from './ir-pro-icons.js?v=1.2.1';
-import {createI18n} from './ir-pro-i18n.js?v=1.2.1';
+import {icon} from './ir-pro-icons.js?v=1.2.2';
+import {createI18n} from './ir-pro-i18n.js?v=1.2.2';
 export function mountIconPickers(scope,lifecycle,locale=createI18n('es')) {
   // Keep native selects as the model-facing source; the visible picker adds SVG previews.
   const host=scope.querySelector('#modal-body');

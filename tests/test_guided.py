@@ -259,10 +259,12 @@ class GuidedTests(unittest.IsolatedAsyncioTestCase):
         await self.manager.async_start()
         for event in ("create", "remove", "update"):
             await self.hass.bus.async_fire("entity_registry_updated", {"entity_id": row["entity"], "action": event})
+        await asyncio.sleep(0)
         self.assertEqual(seen, [])
         for status in ("unavailable", "on"):
             self.hass.states.values["remote.ir_salon"].state = status
             await self.hass.bus.async_fire("state_changed", {"entity_id": "remote.ir_salon"})
+            await asyncio.sleep(0)
         self.assertEqual(seen, [False, True])
         with self.assertRaises(error):
             await self.manager.async_learn(SOURCE, DEVICE, row["id"], "press")
@@ -361,6 +363,80 @@ class GuidedTests(unittest.IsolatedAsyncioTestCase):
         model["emitters"].append(emitter)
         await self.manager.async_save_model(model, self.manager.revision)
         return emitter
+
+    async def test_four_remote_startup_burst_only_writes_entities_whose_values_changed(self):
+        await self.prepare_full_remote()
+        m = self.manager
+        for room in ("west", "east", "south"):
+            other = await self.add_emitter(room)
+            await m.async_duplicate(DEVICE, other["id"], "AC " + room, m.revision)
+        self.assertEqual(len(m._presets), 4 * 265)
+        writes, panels, removers = [], [], []
+
+        class FakeEntity:
+            async def async_added_to_hass(self):
+                pass
+
+            def async_write_ha_state(self):
+                writes.append(self.key)
+
+            def async_on_remove(self, remove):
+                removers.append(remove)
+
+        fake = ModuleType("homeassistant.helpers.entity")
+        fake.Entity, fake.DeviceInfo = FakeEntity, dict
+        with fake_ha_modules(), patch.dict(sys.modules, {"homeassistant.helpers.entity": fake}):
+            entity_class = backend_module("entity").IRProEntity
+        for key in m._entities:
+            await entity_class(m, key).async_added_to_hass()
+        self.assertEqual(len(removers), 4 * (283 + 8))
+        m.async_add_listener(lambda: panels.append(m.revision))
+        await m.async_start()
+        bus = self.hass.bus
+        # A registry burst and ambient changes must not publish button states.
+        for item in tuple(self.hass.er.entities.values()):
+            if item.platform == "ir_pro":
+                await bus.async_fire("entity_registry_updated", {"entity_id": item.entity_id, "action": "update"})
+                await bus.async_fire("state_changed", {"entity_id": item.entity_id})
+        await bus.async_fire("entity_registry_updated", {"entity_id": "light.unrelated", "action": "update"})
+        await asyncio.sleep(0)
+        self.assertEqual((writes, panels), ([], []))
+        sensor = SimpleNamespace(id="sensor", entity_id="sensor.temperature", platform="broadlink",
+                                 device_id="broadlink_device", config_entry_id="sensor", disabled_by=None)
+        self.hass.er.entities[sensor.entity_id] = sensor
+        for _ in range(100):
+            await bus.async_fire("state_changed", {"entity_id": sensor.entity_id})
+        self.assertEqual(panels, [])
+        await asyncio.sleep(0)
+        self.assertEqual(len(panels), 1)
+        self.assertEqual(writes, [])
+        original = m.model["emitters"][0]["devices"][0]
+        expected = {fn["key"] for fn in original["functions"]}
+        expected.update(key for key, row in m._presets.items() if row["device_id"] == DEVICE)
+        for status in ("unavailable", "on"):
+            self.hass.states.values["remote.ir_salon"].state = status
+            for _ in range(100):
+                await bus.async_fire("state_changed", {"entity_id": "remote.ir_salon"})
+            self.assertEqual(writes, [])
+            await asyncio.sleep(0)
+            self.assertEqual(set(writes), expected)
+            self.assertEqual(len(writes), len(expected))
+            writes.clear()
+            await bus.async_fire("state_changed", {"entity_id": "remote.ir_salon"})
+            await asyncio.sleep(0)
+            self.assertEqual(writes, [])
+        changed = m.envelope()["model"]
+        get_function(changed)["name"] = "Renamed"
+        await m.async_save_model(changed, m.revision)
+        self.assertEqual(writes, [FUNCTION])
+        for remove in removers:
+            remove()
+        seen = list(panels)
+        await bus.async_fire("state_changed", {"entity_id": "remote.ir_salon"})
+        await m.async_unload()
+        await asyncio.sleep(0)
+        self.assertEqual(panels, seen)
+        self.assertEqual(self.hass.services.calls, [])
 
     async def test_duplicate_full_guide_across_rooms_and_duplicate_the_copy(self):
         await self.prepare_full_remote()

@@ -1,4 +1,4 @@
-import {independentStateEffect,linkedActionEffect} from './ir-pro-model.js?v=1.2.1';
+import {independentStateEffect,linkedActionEffect} from './ir-pro-model.js?v=1.2.2';
 
 const metadata=['entity','_existingType','on','signals','signal_refs'];
 const collections=['children','independentActions','learnedActions'];

@@ -64,6 +64,8 @@ class IRProManager:
         self._presets: dict[str, dict] = {}
         self._preset_counts: dict[str, int] = {}
         self._preset_listeners: set[Callable] = set()
+        self._pending_refresh: asyncio.Handle | None = None
+        self._source_changed = False
         self._unsubs: list[Callable] = []
         self._operations: set[asyncio.Task] = set()
         self._closing = False
@@ -294,23 +296,48 @@ class IRProManager:
         listeners.add(listener)
         return lambda: listeners.discard(listener)
 
+    @callback
+    def _flush_refresh(self) -> None:
+        """Leave the HA event dispatch before writing any entity state."""
+        self._pending_refresh = None
+        source_changed, self._source_changed = self._source_changed, False
+        if not self._closing:
+            self._notify(source_changed=source_changed)
+
     async def async_start(self) -> None:
-        """Refresh entity availability on HA state/registry changes."""
+        """Coalesce only relevant registry, availability and sensor changes."""
         @callback
         def changed(event) -> None:
-            entity_id = event.data.get("entity_id", "")
-            if event.event_type == EVENT_STATE_CHANGED:
-                if not entity_id.startswith("remote."):
-                    sensor = self.registry.async_get(entity_id)
-                    if not sensor or sensor.platform != "broadlink" or not entity_id.startswith("sensor.") or not sensor.device_id:
-                        return
-                    if not any(source.platform == "broadlink" and source.entity_id.startswith("remote.") and source.device_id == sensor.device_id for source in self.registry.entities.values()):
-                        return
-            elif entity_id.startswith("button.") and event.data.get("action") in ("create", "remove"):
-                # A profile can register hundreds of buttons in one batch. The
-                # model was already notified once by async_sync_entities.
+            if self._closing:
                 return
-            self._notify(source_changed=entity_id.startswith("remote."))
+            data = event.data
+            entity_id = data.get("entity_id", "")
+            registry_event = event.event_type != EVENT_STATE_CHANGED
+            if entity_id.startswith("remote."):
+                source = self.registry.async_get(entity_id)
+                if not (source and source.platform == "broadlink"):
+                    if not registry_event or data.get("action") != "remove":
+                        return
+                self._source_changed = True
+            elif entity_id.startswith("sensor."):
+                sensor = self.registry.async_get(entity_id)
+                if not sensor or sensor.platform != "broadlink" or not sensor.device_id:
+                    if not registry_event or data.get("action") != "remove":
+                        return
+                elif not any(source.platform == "broadlink" and source.entity_id.startswith("remote.")
+                             and source.device_id == sensor.device_id for source in self.registry.entities.values()):
+                    return
+            elif registry_event and entity_id.startswith(("button.", "switch.")) and data.get("old_entity_id"):
+                # Only renaming an IR Pro entity affects its ID in the panel.
+                # Registration and attribute updates must never fan out to all buttons.
+                entry = self.registry.async_get(entity_id)
+                if not entry or entry.platform != DOMAIN:
+                    return
+            else:
+                return
+            if self._pending_refresh is None:
+                self._pending_refresh = asyncio.get_running_loop().call_soon(self._flush_refresh)
+
         self._unsubs.append(self.hass.bus.async_listen(EVENT_STATE_CHANGED, changed))
         self._unsubs.append(self.hass.bus.async_listen("entity_registry_updated", changed))
 
@@ -437,7 +464,6 @@ class IRProManager:
                 self._entity_rename_pending = False
             self.model, self.signals, self.revision = model, records, revision
             await self.async_sync_entities()
-            self._notify()
             return self.envelope(notices)
 
     async def _remote_call(self, source_id: str, service: str, record: dict, *, validate_only: bool = False) -> None:
@@ -648,7 +674,6 @@ class IRProManager:
             await self._write(model, self.signals, revision)
             self.model, self.revision = model, revision
             await self.async_sync_entities()
-            self._notify()
             return self.envelope(notices)
 
     async def async_send_state(self, device_id: str, state: dict, controlled_fields: list[str] | None = None,
@@ -893,6 +918,9 @@ class IRProManager:
 
     async def async_unload(self) -> None:
         self._closing = True
+        if self._pending_refresh is not None:
+            self._pending_refresh.cancel()
+            self._pending_refresh = None
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()

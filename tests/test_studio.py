@@ -378,6 +378,7 @@ class StudioManagerTests(unittest.IsolatedAsyncioTestCase):
         await self.manager.async_start()
         self.hass.states.values["sensor.ir_temperature"].state = "25"
         await self.hass.bus.async_fire("state_changed", {"entity_id": "sensor.ir_temperature"})
+        await asyncio.sleep(0)
         self.assertEqual(observed[-1]["temperature"]["state"], 25)
         await self.manager.async_unload()
         self.assertEqual(self.hass.services.calls, [])
