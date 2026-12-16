@@ -45,6 +45,14 @@ async def ws_get(hass, connection, msg):
     await _run(hass, connection, msg, get, admin=False)
 
 
+@websocket_api.websocket_command({
+    "type": "ir_pro/state_entities", probatio.Optional("language"): str, probatio.Required("device_id"): str,
+})
+@websocket_api.async_response
+async def ws_state_entities(hass, connection, msg):
+    await _run(hass, connection, msg, lambda m: m.async_state_entities(msg["device_id"]), admin=False)
+
+
 @websocket_api.websocket_command({"type": "ir_pro/subscribe", probatio.Optional("language"): str})
 @websocket_api.async_response
 async def ws_subscribe(hass, connection, msg):
@@ -171,5 +179,5 @@ async def ws_delete_saved_states(hass, connection, msg):
 
 
 def async_register(hass) -> None:
-    for command in (ws_get, ws_subscribe, ws_save, ws_learn, ws_cancel_learn, ws_test_signal, ws_confirm_signal, ws_press, ws_send_state, ws_guided, ws_delete_saved_states):
+    for command in (ws_get, ws_state_entities, ws_subscribe, ws_save, ws_learn, ws_cancel_learn, ws_test_signal, ws_confirm_signal, ws_press, ws_send_state, ws_guided, ws_delete_saved_states):
         websocket_api.async_register_command(hass, command)

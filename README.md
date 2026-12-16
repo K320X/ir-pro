@@ -58,6 +58,16 @@ Open **Guided learning** under **Current state**. Set up power, mode, temperatur
 
 Detection reads the [Broadlink learned codes](https://www.home-assistant.io/integrations/broadlink/#learned-codes-storage-location) locally for the receiver and samples you selected. It never writes to the Broadlink file. If the file is unavailable, the profile uses native captures only. The protocol is documented by [ESPHome](https://github.com/esphome/esphome/blob/dev/esphome/components/climate_ir_lg/climate_ir_lg.cpp).
 
+### Automate a complete setting
+
+With an active, verified LG2 profile, expand **States and entities** below **Current state**. Search by mode, temperature, fan or entity ID. Copy the ID and use **Button → Press** (`button.press`) in a Home Assistant automation. Selecting a row previews the setting without sending IR. The list opens on demand and shows ten results per page. The current state's learning controls stay visible.
+
+<img src="docs/images/state-entities-en.png" alt="Six Heat settings at 26 °C with their Home Assistant button IDs, a search field and copy buttons" width="720">
+
+Each generated button sends one complete power-on command with the selected settings, even if the display already says On. For example, request Heat at 26 °C with Fan 3. After 30 minutes, check the room temperature sensor again and request 28 °C only if the room is still too cold. Use **Off** to stop. Dry and Fan have no target temperature. Swing and light remain separate.
+
+Existing recordings keep their IDs and commands. A matching learned power button covers that combination. **Generated** entries come from the profile and require no individual recording. A remote with three 16–30 °C modes, two modes without a target and six fan choices has 282 on combinations and one off button. The guide checks a sample of commands. Test the modes and speeds you rely on with your actual unit.
+
 ### Learn a complete state
 
 The default range in Heat, Cool and Auto is **16–30 °C**. Use **Guided learning → Save limits** for other ranges or half-degree steps, including different limits per mode. Dry and Fan have no target temperature. Only choose settings supported by the physical remote. Saved signals and entity IDs stay intact.
@@ -125,11 +135,11 @@ Changes are stored in Home Assistant rather than browser storage. Transmitter se
 
 - **Broadlink support:** learning and sending currently use Broadlink `remote` entities. Other IR adapters are not supported yet.
 - **Estimated appliance state:** ordinary IR communication provides no delivery confirmation. The display represents IR Pro's estimated settings, not a measurement of the appliance. Operating the original remote outside a learning session does not automatically synchronize IR Pro. This one-way limitation also applies to [IR climate control without a supported receiver](https://esphome.io/components/climate/climate_ir/).
-- Guided generation is limited to verified LG2 28-bit profiles. IR Pro does not create a Home Assistant climate entity or an entity for every generated combination.
+- Verified LG2 profiles expose supported combinations as button entities. Deactivating a profile or narrowing the limits makes the affected generated buttons unavailable. Their registry IDs are reserved for later reuse while the remote keeps its profile.
 - **Explicit transmissions:** loading, saving, duplicating and restarting do not send IR automatically. A capture can be saved immediately. IR Pro checks Broadlink's stored command with zero repetitions, without emitting IR; testing the appliance's response remains optional.
 - **Room sensors:** temperature and humidity are discovered on the transmitter's Home Assistant device, not from hard-coded entity names or arbitrary room sensors. Only available readings are shown.
 - **Copies:** duplicating preserves layout and presentation. Signals can be reused on the same transmitter. A copy under another transmitter must learn its signals there; Broadlink's stored codes are not transferred. Existing remotes cannot be moved between transmitters.
-- **Deletion:** deleting a function or remote removes its IR Pro metadata and entities. Review any automation using them. The physical Broadlink integration remains, and its previously learned codes are not purged. **Delete all states** removes only the remote's combined recordings and their IR Pro entities, leaving its layout and independent actions intact.
+- **Deletion:** deleting a function or remote removes its IR Pro metadata and entities. Review any automation using them. The physical Broadlink integration remains, and its previously learned codes are not purged. **Delete learned states** (or **Delete all states** for manual remotes) removes combined recordings and their entities. It keeps the layout, independent actions and guided profile. A supported combination may remain available as a generated button.
 - **Access:** the management panel requires administrator access. Normal entity use follows Home Assistant permissions.
 
 ## Updates and recovery

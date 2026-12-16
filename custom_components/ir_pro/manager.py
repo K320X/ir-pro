@@ -15,7 +15,7 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN, EMPTY_MODEL, LEARN_TIMEOUT, STORAGE_KEY, STORAGE_VERSION, VERSION
-from . import guided
+from . import guided, presets
 from .errors import IRProError
 from .localization import normalize_language
 from .validation import ENTITY, signal_is_learned, validate_model
@@ -61,6 +61,9 @@ class IRProManager:
         self._listeners: set[Callable] = set()
         self._platforms: dict[str, tuple[Callable, Callable]] = {}
         self._entities: dict[str, Any] = {}
+        self._presets: dict[str, dict] = {}
+        self._preset_counts: dict[str, int] = {}
+        self._preset_listeners: set[Callable] = set()
         self._unsubs: list[Callable] = []
         self._operations: set[asyncio.Task] = set()
         self._closing = False
@@ -150,6 +153,7 @@ class IRProManager:
                 profile = device.get("studio", {}).get("guide")
                 if profile:
                     profile.pop("refs", None)
+                    profile["generatedCount"] = self._preset_counts.get(device["id"], 0)
                     samples = guided.build_plan(profile["config"], profile["fields"])
                     profile["samples"] = [s for i, s in enumerate(samples, 1) if i not in profile["blocked"]]
         if notices:
@@ -201,7 +205,22 @@ class IRProManager:
                     return emitter, device
         raise IRProError("invalid_model", "El dispositivo ya no existe.")
 
+    async def async_state_entities(self, device_id: str) -> dict:
+        """Fetch real registry IDs only when the user expands this device."""
+        self._find_device(device_id)
+        rows = []
+        for key, preset in self._presets.items():
+            if preset["device_id"] != device_id:
+                continue
+            entity_id = self.registry.async_get_entity_id("button", DOMAIN, key)
+            if entity_id:
+                rows.append({"id": key, "entity": entity_id, "settings": dict(preset["settings"])})
+        return {"rows": rows, "revision": self.revision}
+
     def find_function(self, key: str):
+        if preset := self._presets.get(key):
+            emitter, device = self._find_device(preset["device_id"])
+            return emitter, device, preset
         for emitter in self.model["emitters"]:
             for device in emitter["devices"]:
                 for function in device["functions"]:
@@ -227,6 +246,8 @@ class IRProManager:
             self._source(emitter["sourceId"])
         except IRProError:
             return False
+        if key in self._presets:
+            return True
         required = ("press",) if function["type"] == "button" else ("on", "off")
         return all(self._learned_reference(function, emitter["sourceId"], signal) for signal in required)
 
@@ -235,30 +256,36 @@ class IRProManager:
         return bool(record and record["source_id"] == source_id and record["signal"] == signal and signal_is_learned(record))
 
     @callback
-    def _notify(self) -> None:
-        for listener in tuple(self._listeners):
+    def _notify(self, *, source_changed=False) -> None:
+        listeners = self._listeners | self._preset_listeners if source_changed else self._listeners
+        for listener in tuple(listeners):
             try:
                 listener()
             except Exception:
                 _LOGGER.exception("Unable to update an IR Pro entity")
 
-    def async_add_listener(self, listener: Callable) -> Callable:
-        self._listeners.add(listener)
-        return lambda: self._listeners.discard(listener)
+    def async_add_listener(self, listener: Callable, *, preset=False) -> Callable:
+        listeners = self._preset_listeners if preset else self._listeners
+        listeners.add(listener)
+        return lambda: listeners.discard(listener)
 
     async def async_start(self) -> None:
         """Refresh entity availability on HA state/registry changes."""
         @callback
         def changed(event) -> None:
+            entity_id = event.data.get("entity_id", "")
             if event.event_type == EVENT_STATE_CHANGED:
-                entity_id = event.data.get("entity_id", "")
                 if not entity_id.startswith("remote."):
                     sensor = self.registry.async_get(entity_id)
                     if not sensor or sensor.platform != "broadlink" or not entity_id.startswith("sensor.") or not sensor.device_id:
                         return
                     if not any(source.platform == "broadlink" and source.entity_id.startswith("remote.") and source.device_id == sensor.device_id for source in self.registry.entities.values()):
                         return
-            self._notify()
+            elif entity_id.startswith("button.") and event.data.get("action") in ("create", "remove"):
+                # A profile can register hundreds of buttons in one batch. The
+                # model was already notified once by async_sync_entities.
+                return
+            self._notify(source_changed=entity_id.startswith("remote."))
         self._unsubs.append(self.hass.bus.async_listen(EVENT_STATE_CHANGED, changed))
         self._unsubs.append(self.hass.bus.async_listen("entity_registry_updated", changed))
 
@@ -408,7 +435,8 @@ class IRProManager:
             raise IRProError("invalid_signal", "El dispositivo y la señal no corresponden al emisor.")
         found = self.find_function(function_key)
         if found:
-            if found[1]["id"] != device_id or signal not in (("press",) if found[2]["type"] == "button" else ("on", "off")):
+            if (function_key in self._presets or found[1]["id"] != device_id
+                    or signal not in (("press",) if found[2]["type"] == "button" else ("on", "off"))):
                 raise IRProError("invalid_signal", "La señal no corresponde a esta función.")
         else:
             try:
@@ -522,7 +550,7 @@ class IRProManager:
                 guided.apply_limits(target["studio"])
                 await self._write(model, self.signals, self.revision + 1)
                 self.model, self.revision = model, self.revision + 1
-                self._notify()
+                await self.async_sync_entities()
                 return self.envelope()
             if operation in ("disable", "enable"):
                 profile = deepcopy(studio.get("guide"))
@@ -645,6 +673,32 @@ class IRProManager:
             await self.async_sync_entities()
             return self.envelope()
 
+    async def _press_preset(self, emitter, device, preset):
+        """One absolute power command, regardless of our last estimated state."""
+        studio, settings = device["studio"], preset["settings"]
+        action = "on" if settings["power"] else "off"
+        if not presets.active(studio):
+            raise IRProError("invalid_signal", "La función ya no está disponible.")
+        command = guided.resolve(studio["guide"], {**studio["state"], **settings}, action, studio["limits"])
+        if not command:
+            raise IRProError("invalid_signal", "La función ya no está disponible.")
+        source, device_id = emitter["sourceId"], device["id"]
+        record = (self._guide_record(command["ref"], source, device_id) if "ref" in command
+                  else {"device": "ir_pro_" + device_id, "command": command["command"]})
+        await self._remote_call(source, "send_command", record)
+        async with self._lock:
+            # The guide or device may have been changed during transmission.
+            current = self.find_function(preset["key"])
+            if (current and current[0]["sourceId"] == source
+                    and current[1]["studio"].get("guide") == studio["guide"]):
+                model = deepcopy(self.model)
+                target = next(d for e in model["emitters"] for d in e["devices"] if d["id"] == device_id)
+                target["studio"]["state"].update(settings)
+                await self._write(model, self.signals, self.revision + 1)
+                self.model, self.revision = model, self.revision + 1
+                self._notify()
+        return {"status": "sent_unconfirmed", "on": None}
+
     async def async_press(self, function_key: str, desired: bool | None = None, *, _expected_state: tuple | None = None) -> dict:
         if desired is not None and type(desired) is not bool:
             raise IRProError("invalid_model", "El estado del botón de doble acción no es válido.")
@@ -658,6 +712,8 @@ class IRProManager:
             if not found or not self.function_available(function_key):
                 raise IRProError("invalid_signal", "La función ya no está disponible.")
             emitter, device, function = found
+            if function_key in self._presets:
+                return await self._press_preset(emitter, device, function)
             state_record = next((item for item in device.get("studio", {}).get("savedStates", []) if item["id"] == function_key), None)
             if _expected_state is not None and (not state_record or record_configuration_key(state_record) != _expected_state or active_controlled_fields(device.get("studio", {}), state_record["settings"].get("power", device["studio"]["state"]["power"])) != list(_expected_state[0])):
                 raise IRProError("invalid_signal", "El estado guardado ha cambiado. Recarga el mando antes de enviarlo.")
@@ -719,13 +775,41 @@ class IRProManager:
 
     async def _async_sync_entities(self) -> None:
         desired = {f["key"]: f for e in self.model["emitters"] for d in e["devices"] for f in d["functions"]}
+        # Derived buttons never enter the editor model or its manual capture limits.
+        language = normalize_language(getattr(getattr(self.hass, "config", None), "language", "en"))
+        generated, counts = {}, {}
+        entries = list(er.async_entries_for_config_entry(self.registry, self.entry.entry_id))
+        registered = {row.unique_id: row.entity_id for row in entries
+                      if row.platform == DOMAIN and row.unique_id.startswith("preset:")}
+        reserved = set(self.registry.entities) | {f["entity"] for f in desired.values()}
+        for emitter in self.model["emitters"]:
+            for device in emitter["devices"]:
+                for button in presets.buttons(emitter, device, language, registered):
+                    key = button["key"]
+                    if key in registered:
+                        button["entity"] = registered[key]
+                    elif key not in self._entities:
+                        stem, suffix = button["entity"], 2
+                        while button["entity"] in reserved:
+                            button["entity"] = f"{stem}_{suffix}"
+                            suffix += 1
+                        reserved.add(button["entity"])
+                    generated[key] = button
+                    counts[device["id"]] = counts.get(device["id"], 0) + 1
+        self._presets, self._preset_counts = generated, counts
+        desired.update(generated)
         for key in list(self._entities):
             if key not in desired:
                 entity = self._entities.pop(key)
                 if entity.hass is not None:
                     await entity.async_remove()
-        for entity in list(er.async_entries_for_config_entry(self.registry, self.entry.entry_id)):
+        guided_devices = {d["id"] for e in self.model["emitters"] for d in e["devices"]
+                          if d.get("studio", {}).get("guide")}
+        for entity in entries:
             if entity.platform == DOMAIN and entity.unique_id not in desired:
+                # Reserve the original HA ID if a profile is paused or narrowed.
+                if entity.unique_id.startswith("preset:") and entity.unique_id.split(":")[1] in guided_devices:
+                    continue
                 self.registry.async_remove(entity.entity_id)
         device_registry = dr.async_get(self.hass)
         wanted_devices = {d["id"] for e in self.model["emitters"] for d in e["devices"]}
@@ -742,12 +826,12 @@ class IRProManager:
                 if source and source.device_id:
                     info["via_device_id"] = source.device_id
                 device_registry.async_get_or_create(**info)
-        for key, function in desired.items():
-            if key not in self._entities and function["type"] in self._platforms:
-                add_entities, factory = self._platforms[function["type"]]
-                entity = factory(self, key)
-                self._entities[key] = entity
-                add_entities([entity])
+        for kind, (add_entities, factory) in self._platforms.items():
+            batch = {key: factory(self, key) for key, function in desired.items()
+                     if key not in self._entities and function["type"] == kind}
+            if batch:
+                self._entities.update(batch)
+                add_entities(list(batch.values()))
         self._notify()
 
     async def async_unload(self) -> None:
@@ -764,3 +848,4 @@ class IRProManager:
         async with self._lock:
             pass
         self._listeners.clear()
+        self._preset_listeners.clear()

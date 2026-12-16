@@ -1,4 +1,4 @@
-import {controlledStateFields} from './ir-pro-model.js?v=1.1.0';
+import {controlledStateFields} from './ir-pro-model.js?v=1.2.0';
 
 const fanNames=['low','medium','high','speed_4','speed_5'];
 function groups(d){
@@ -251,6 +251,37 @@ export function openGuide(ctx) {
 }
 
 export const guideStyles=`
+#ir-remote-studio .state-list{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+#ir-remote-studio .state-list summary{display:flex;align-items:center;gap:10px;font-weight:600;cursor:pointer;min-height:36px;list-style:none}
+#ir-remote-studio .state-list summary::-webkit-details-marker{display:none}
+#ir-remote-studio .state-total{margin-left:auto;background:var(--surface-raised);border:1px solid var(--line);color:var(--muted);font-size:12px;padding:2px 9px;border-radius:20px;font-variant-numeric:tabular-nums}
+#ir-remote-studio .state-list summary svg{width:18px;height:18px;color:var(--muted)}
+#ir-remote-studio .state-list[open] summary svg{transform:rotate(180deg)}
+#ir-remote-studio .state-list-tools,#ir-remote-studio .state-pages{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:10px 0}
+#ir-remote-studio .state-search{display:flex;align-items:center;gap:8px;min-width:0;flex:1;max-width:400px;border-radius:12px;padding:0 12px;background:var(--control);color:var(--muted);border:1px solid var(--line)}
+#ir-remote-studio .state-search svg{flex:0 0 17px;width:17px;height:17px}
+#ir-remote-studio .state-search:focus-within{border-color:var(--accent)}
+#ir-remote-studio .state-list-tools input{appearance:none;-webkit-appearance:none;min-width:0;flex:1;scroll-margin-top:76px;min-height:42px;border:0;border-radius:12px;padding:8px 0;background:transparent;color:var(--ink);font:inherit;outline:none}
+#ir-remote-studio .state-list-tools input::-webkit-search-cancel-button{appearance:none;width:15px;height:15px;cursor:pointer;background:linear-gradient(45deg,transparent 45%,currentColor 45% 55%,transparent 55%),linear-gradient(-45deg,transparent 45%,currentColor 45% 55%,transparent 55%);opacity:.7}
+#ir-remote-studio .state-list-tools input::placeholder{color:var(--muted)}
+#ir-remote-studio .state-list .state-table-select{font-weight:500;line-height:1.5}
+#ir-remote-studio .state-list .state-table-select:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+#ir-remote-studio .state-list tr.is-current .state-table-select{color:var(--accent)}
+#ir-remote-studio .state-list .state-table-entity code{user-select:all;white-space:normal}
+#ir-remote-studio .state-list-tools [role=status]{max-width:40%;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;text-align:right}
+#ir-remote-studio .state-pages[hidden],#ir-remote-studio .state-list table[hidden]{display:none}
+#ir-remote-studio .state-list .state-origin{display:block;color:var(--muted);font-size:11px;white-space:nowrap;flex-shrink:0}
+@container(max-width:500px){
+ #ir-remote-studio .state-list-tools input{font-size:16px}
+ #ir-remote-studio .state-list .state-table thead{display:none}
+ #ir-remote-studio .state-list .state-table tbody,#ir-remote-studio .state-list .state-table tr{display:block}
+ #ir-remote-studio .state-list .state-table td{display:block;border:0;padding:0 10px 8px}
+ #ir-remote-studio .state-list .state-table tr+tr{border-top:1px solid var(--line)}
+ #ir-remote-studio .state-list .state-table tr td:first-child{display:flex;align-items:center;gap:10px;padding:8px 10px 1px}
+ #ir-remote-studio .state-list .state-table-select{font-size:12px}
+ #ir-remote-studio .state-list .state-table-entity code{color:var(--muted)}
+ #ir-remote-studio .state-list .state-copy{flex-basis:36px;height:36px}
+}
 #ir-remote-studio .guide-settings{display:grid;gap:14px}
 #ir-remote-studio .guide-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:end}
 #ir-remote-studio .guide-settings .field{margin:0;min-width:0}

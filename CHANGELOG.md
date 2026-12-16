@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0
+
+- Expose complete power-on combinations and one off button for verified LG2 profiles. Reuse matching learned buttons and keep the original recordings, IDs and independent actions.
+- Collapse States and entities by default. Search and copy real Home Assistant IDs from a paginated, bilingual list with separate learned and generated labels.
+- Register derived buttons in batches without adding hundreds of manual editor entries. Keep generated IDs reserved while a profile is paused or its limits are narrowed.
+
 ## 1.1.0
 
 - Learn AC signals in one guided, bilingual sequence with adjustable limits, fan speeds and swing options. Retry or go back before applying a profile.

@@ -1,10 +1,10 @@
-import {openGuide,guideActive,guideStatus,limitTarget} from './ir-pro-guided.js?v=1.1.0';
-import {icon} from './ir-pro-icons.js?v=1.1.0';
-import {importModel,exportModel,reconcileCanonical,independentStateEffect,linkedActionEffect,actionStateField,controlledStateFields,recordStateFields,projectState,scopedStateKey,stateRecordMatches,findSavedState} from './ir-pro-model.js?v=1.1.0';
-import {mountIconPickers} from './ir-pro-pickers.js?v=1.1.0';
-import {createModalScrollLock} from './ir-pro-modal-scroll.js?v=1.1.0';
-import {createControlEditor,controlNeedsState} from './ir-pro-editing.js?v=1.1.0';
-import {createI18n} from './ir-pro-i18n.js?v=1.1.0';
+import {openGuide,guideActive,guideStatus,limitTarget} from './ir-pro-guided.js?v=1.2.0';
+import {icon} from './ir-pro-icons.js?v=1.2.0';
+import {importModel,exportModel,reconcileCanonical,independentStateEffect,linkedActionEffect,actionStateField,controlledStateFields,recordStateFields,projectState,scopedStateKey,stateRecordMatches,findSavedState} from './ir-pro-model.js?v=1.2.0';
+import {mountIconPickers} from './ir-pro-pickers.js?v=1.2.0';
+import {createModalScrollLock} from './ir-pro-modal-scroll.js?v=1.2.0';
+import {createControlEditor,controlNeedsState} from './ir-pro-editing.js?v=1.2.0';
+import {createI18n} from './ir-pro-i18n.js?v=1.2.0';
 export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n('es')) {
   const scope=root.getRootNode(),lifecycle=new AbortController();
   let disposed=false,catalog=initial.catalog||[],revision=initial.revision||0,saveQueue=Promise.resolve(true),saveFailed=false,actionError='',signalBusy=false,independentSending=false,operation=0,pendingSaves=0,unsubscribe=null,lastAmbientSnapshot='',deferredEnvelope=null,scrollGeneration=0,inputGeneration=0,lastRenderedRoute='';
@@ -38,6 +38,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     for(const element of $$('[data-ir-number]')){const [value,options]=JSON.parse(element.getAttribute('data-ir-number'));element.textContent=locale.number(value,options);}
     for(const element of $$('[data-ir-configuration]')){const [state,fields]=JSON.parse(element.getAttribute('data-ir-configuration'));element.textContent=configurationLabel(state,fields);}
     for(const element of $$('[data-ir-error]')){const error=JSON.parse(element.getAttribute('data-ir-error'));element.textContent=locale.error(error,error.fallback);}
+    for(const element of $$('[data-state-list][open]'))element.dispatchEvent(new Event('ir-language'));
     lastAmbientSnapshot='';refreshAmbientReadings();restoreScroll();
   }
   const glyph = name => name==='auto' ? '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><text x="12" y="19" text-anchor="middle" font-size="21" font-family="Arial,sans-serif">A</text></svg>' : typeof icon === 'function' ? icon(name) : '';
@@ -261,6 +262,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
   }
   let model=importModel(initial.model||{version:2,emitters:[]}), view='home', editing=false, drag=null, dragGhost=null, touchDrag=null,touchGhost=null,suppressClickUntil=0,toastTimer, modalAbort, viewedSavedStateId=null;
   const landingGhosts=new Set();
+  let openStateList=null;
   model.emitters.forEach(e=>e.devices.forEach(validateDevice));
   const selected = () => model.emitters.flatMap(e=>e.devices).find(d=>d.id===model.selected);
   const emitterFor = id => model.emitters.find(e=>e.devices.some(d=>d.id===id));
@@ -494,6 +496,8 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
       '<div class="remote-canvas'+(editing?' editing':'')+'">'+d.rows.map((r,index)=>'<section class="layout-row'+(editing?' edit-area':'')+'" data-row="'+esc(r.id)+'" data-height="'+r.height+'" style="--level:'+r.height+'">'+(editing?rowTools(r,index):'')+
       (r.type==='display'?'<div class="display-preview">'+displayHTML(d,r)+'</div>':'<div class="row-grid" style="--cols:'+r.columns+';--level:'+r.height+'">'+r.cells.map((b,i)=>buttonHTML(d,b,r,i)).join('')+'</div>')+'</section>').join('')+
       (editing?'<div class="row-add-actions"><button class="btn" data-add-row>'+glyph('add-row')+(h("Añadir fila")+"</button><button class=\"btn\" data-add-element>")+glyph('plus')+(h("Añadir función")+"</button></div>"):'')+'</div>'+(d.type==='stateful'?stateCapturePanel(d):'');
+    const list=app.querySelector('[data-state-list]');
+    if(list)mountStateList(d,list);
   }
   function renderHome() {
     app.innerHTML=("<div class=\"page-head\"><div class=\"identity\"><div><h1>"+h("Emisores")+"</h1><p class=\"muted\">"+h("Tus mandos infrarrojos")+"</p></div></div><button class=\"btn primary\" data-add-emitter>")+glyph('plus')+(h("Añadir emisor")+"</button></div><div class=\"stack\">")+model.emitters.map(e=>'<section class="emitter-card"><div class="emitter-header"><div class="emitter-title">'+glyph('radio')+'<div><h2>'+esc(e.name)+'</h2><span class="muted small">'+esc(e.model)+'</span></div></div><div class="device-actions"><button class="btn text" data-add-device="'+esc(e.id)+'">'+glyph('plus')+(h("Añadir dispositivo")+"</button><button class=\"icon-btn\" data-emitter-menu=\"")+esc(e.id)+'"'+attr('aria-label','Opciones de {name}',{name:e.name})+'>'+glyph('more')+'</button></div></div><div class="device-list">'+(e.devices.length?e.devices.map(d=>'<div class="device-item"><button class="device-open" data-open="'+esc(d.id)+'"><span class="device-icon">'+glyph(d.icon)+'</span><span class="device-info"><strong>'+esc(d.name)+("</strong><span class=\"muted small\">"+h("Mando")+"</span></span></button><button class=\"icon-btn\" data-device-menu=\"")+esc(d.id)+'"'+attr('aria-label','Opciones de {name}',{name:d.name})+'>'+glyph('more')+'</button></div>').join(''):("<p class=\"muted\">"+h("Añade tu primer dispositivo.")+"</p>"))+'</div></section>').join('')+'</div>';
@@ -522,13 +526,106 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
       (d.guide&&guideActive(d)&&d.state.power&&isAdmin&&guide!=='Protocolo LG'&&record?.intent!=='adjust'?'<button class="btn" data-learn-adjust>'+h(findSavedState(d,d.state,fields,'adjust')?'Reaprender ajuste':'Aprender ajuste')+'</button>':'')+
       '</div>'+(!guide&&!ready&&fields.length?'<p class="small muted state-capture-hint">'+h(record?'La entidad se conserva. Aprende una señal para volver a utilizar este estado.':!fields.includes('power')?'Prepara estos ajustes en el mando original y aprende la señal que los envía.':d.state.power?'Prepara estos mismos ajustes en el mando original y aprende la señal para guardar este estado.':'Aprende la señal de apagar del mando original.')+'</p>':'')+stateTable(d,record)+'</section>';
   }
-  function stateTable(d,current) {
-    if(!d.savedStates?.length)return '';
-    const records=d.savedStates.slice().reverse();
-    return ("<table class=\"state-table\""+attr("aria-label","Estados y entidades")+"><thead><tr><th scope=\"col\">"+h("Estado")+"</th><th scope=\"col\">"+h("Entidad")+"</th></tr></thead><tbody>")+records.map(record=>{
+  function stateTable(d,current,page=null) {
+    const generated=d.guide?.generatedCount||0,total=(d.savedStates?.length||0)+generated;
+    if(!total)return '';
+    const records=page||(!generated?d.savedStates.slice(-10).reverse():[]);
+    const rows=records.map(record=>{
       const active=record.id===current?.id,label=record.name||configurationLabel(record.settings,recordStateFields(record));
-      return '<tr'+(active?' class="is-current"':'')+'><td><button type="button" class="state-table-select" data-view-saved-state="'+esc(record.id)+'"'+(active?' aria-current="true"':'')+attr('aria-label','Ver estado {name}',{name:label})+'>'+esc(label)+'</button></td><td><div class="state-table-entity"><code>'+esc(record.entity)+'</code><button type="button" class="icon-btn state-copy" data-copy-state-entity="'+esc(record.id)+'"'+attr('aria-label','Copiar entidad {entity}',{entity:record.entity})+attr('title','Copiar entidad')+'>'+glyph('copy')+'</button></div></td></tr>';
-    }).join('')+'</tbody></table>'+(isAdmin?'<div class="state-capture-actions"><button type="button" class="btn danger" data-delete-all-states>'+glyph('trash')+(h("Borrar todos los estados")+"</button></div>"):'');
+      const source=generated?'<span class="state-origin">'+h(record.generated?'Generado':record.signal?'Aprendido':'Sin señal')+'</span>':'';
+      const action=record.generated?'data-view-preset':'data-view-saved-state';
+      return '<tr'+(active?' class="is-current"':'')+'><td><button type="button" class="state-table-select" '+action+'="'+esc(record.id)+'"'+(active?' aria-current="true"':'')+attr('aria-label','Ver estado {name}',{name:label})+'>'+esc(label)+'</button>'+source+'</td><td><div class="state-table-entity"><code>'+esc(record.entity).replaceAll('_','_<wbr>')+'</code><button type="button" class="icon-btn state-copy" data-copy-state-entity="'+esc(record.id)+'"'+attr('aria-label','Copiar entidad {entity}',{entity:record.entity})+attr('title','Copiar entidad')+'>'+glyph('copy')+'</button></div></td></tr>';
+    }).join('');
+    if(page)return rows;
+    return '<details class="state-list" data-state-list><summary>'+h('Estados y entidades')+'<span class="state-total">'+total+'</span>'+glyph('chevron-down')+'</summary>'+
+      '<div class="state-list-tools"><label class="state-search">'+glyph('search')+'<input type="search" data-state-search'+attr('aria-label','Buscar estado o entidad')+attr('placeholder','Buscar estado o entidad')+' autocomplete="off" spellcheck="false"></label><span role="status" data-state-range></span></div>'+
+      ("<table class=\"state-table\""+attr("aria-label","Estados y entidades")+"><thead><tr><th scope=\"col\">"+h("Estado")+"</th><th scope=\"col\">"+h("Entidad")+"</th></tr></thead><tbody>")+rows+'</tbody></table>'+
+      '<div class="state-pages" hidden><button type="button" class="btn" data-state-back>'+h('Anterior')+'</button><button type="button" class="btn" data-state-next>'+h('Siguiente')+'</button></div>'+
+      (isAdmin&&d.savedStates?.length?'<div class="state-capture-actions"><button type="button" class="btn danger" data-delete-all-states>'+glyph('trash')+h(generated?'Borrar estados aprendidos':'Borrar todos los estados')+'</button></div>':'')+'</details>';
+  }
+  function mountStateList(d,list) {
+    const input=$('[data-state-search]',list),range=$('[data-state-range]',list),pages=$('.state-pages',list);
+    const previous=$('[data-state-back]',list),next=$('[data-state-next]',list),table=$('table',list);
+    const linked=['power','mode','temperature','fan'],size=10;
+    const manual=(d.savedStates||[]).slice().reverse();
+    const state=openStateList?.id===d.id?openStateList:{id:d.id,query:'',index:0};
+    if(state.count!==d.guide?.generatedCount){delete state.rows;state.count=d.guide?.generatedCount;}
+    const normalize=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+    let generated=state.rows||[],loading=false,loaded=!d.guide?.generatedCount,attempts=0;
+    const draw=()=>{
+      const terms=normalize(state.query).split(' ').filter(Boolean);
+      const rows=manual.concat(generated).filter(item=>{
+        if(!terms.length)return true;
+        const text=normalize([item.name,item.entity,item.generated?'':configurationLabel(item.settings,recordStateFields(item))].join(' '));
+        return terms.every(token=>/^\d+$/.test(token)?text.split(' ').includes(token):text.includes(token));
+      });
+      const current=manual.find(item=>item.id===viewedSavedStateId)||savedStateFor(d)||
+        generated.find(item=>stateRecordMatches(item,d.state,item.controlled_fields));
+      if(loaded||generated.length)state.index=Math.min(state.index,Math.max(0,Math.ceil(rows.length/size)-1));
+      const start=state.index*size;
+      $('tbody',table).innerHTML=stateTable(d,current,rows.slice(start,start+size));
+      table.hidden=!rows.length||start>=rows.length;pages.hidden=rows.length<=size;
+      previous.disabled=!start;next.disabled=start+size>=rows.length;
+      if(rows.length>start)bindText(range,'{start}–{end} de {count}',{start:start+1,end:Math.min(start+size,rows.length),count:rows.length});
+      else bindText(range,'Sin resultados');
+    };
+    const load=async()=>{
+      if(loading||loaded||disposed||!list.isConnected||!list.open)return;
+      loading=true;bindText(range,'Cargando entidades…');
+      try{
+        const result=await api.call('state_entities',{device_id:d.id});
+        if(disposed||!list.isConnected||!list.open)return;
+        generated=result.rows.map(row=>{
+          const fields=row.settings.power?linked:['power'];
+          return {...row,generated:true,controlled_fields:fields,name:configurationLabel(row.settings,fields)};
+        });
+        state.rows=generated;
+        loaded=generated.length===d.guide.generatedCount;
+        draw();
+        if(!loaded){
+          if(++attempts<4){
+            bindText(range,'Registrando entidades…');setTimeout(load,450*attempts);
+          }else bindText(range,'Vuelve a abrir la lista para cargar las entidades.');
+        }
+      }catch{
+        if(list.open&&list.isConnected)bindText(range,'Vuelve a abrir la lista para cargar las entidades.');
+      }finally{loading=false;}
+    };
+    const show=()=>{
+      openStateList=state;input.value=state.query;draw();
+      if(!loaded)void load();
+    };
+    list.addEventListener('ir-language',()=>{
+      for(const row of generated)row.name=configurationLabel(row.settings,row.controlled_fields);
+      draw();
+    });
+    list.addEventListener('toggle',()=>{
+      if(!list.isConnected)return;
+      if(list.open)show();
+      else if(openStateList===state){
+        openStateList=null;attempts=0;loaded=!d.guide?.generatedCount;
+        state.query='';state.index=0;generated=[];delete state.rows;
+      }
+    });
+    input.addEventListener('input',()=>{state.query=input.value;state.index=0;draw();});
+    const turn=delta=>{
+      state.index+=delta;draw();
+      if(input.getBoundingClientRect().top<0)input.scrollIntoView({block:'start'});
+    };
+    previous.onclick=()=>turn(-1);next.onclick=()=>turn(1);
+    list.addEventListener('click',event=>{
+      const button=event.target.closest('button');
+      if(!button)return;
+      const item=generated.find(row=>row.id===(button.dataset.viewPreset||button.dataset.copyStateEntity));
+      if(!item)return;
+      event.stopPropagation();
+      if(button.dataset.copyStateEntity){void copyStateEntity(item.entity);return;}
+      if(pendingSaves||saveFailed||signalBusy)return;
+      viewedSavedStateId=null;
+      Object.assign(d.state,item.settings);
+      render();
+    });
+    if(openStateList===state){list.open=true;show();}
   }
   function proposedStateEntity(d,name,id) {
     const stem='button.'+entitySlug([emitterFor(d.id)?.name,d.name,name].filter(Boolean).join('_'));
@@ -639,7 +736,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
   function deleteAllSavedStates(d) {
     if(!isAdmin||saveFailed||!(d.savedStates||[]).length)return;
     if(signalBusy||independentSending){toast('Espera a que termine la operación en curso.');return;}
-    showModal('Borrar todos los estados','<p>'+esc(d.name)+("</p><div class=\"warning\" role=\"alert\"><span aria-hidden=\"true\">⚠</span><div><strong>"+h("Eliminación definitiva.")+"</strong><p>"+h("Se eliminarán todos los estados guardados de este mando, sus señales aprendidas y sus entidades. Las automatizaciones, scripts y paneles que utilicen estas entidades dejarán de ejecutar estas funciones. Esta acción no se puede deshacer.")+"</p></div></div><p id=\"form-error\" class=\"warning\" role=\"alert\" hidden></p>"),[
+    showModal(d.guide?.generatedCount?'Borrar estados aprendidos':'Borrar todos los estados','<p>'+esc(d.name)+'</p>'+(d.guide?.generatedCount?'<p>'+h('Se conservan el perfil guiado y las combinaciones que puede generar.')+'</p>':'')+("<div class=\"warning\" role=\"alert\"><span aria-hidden=\"true\">⚠</span><div><strong>"+h("Eliminación definitiva.")+"</strong><p>"+h("Se eliminarán todos los estados guardados de este mando, sus señales aprendidas y sus entidades. Las automatizaciones, scripts y paneles que utilicen estas entidades dejarán de ejecutar estas funciones. Esta acción no se puede deshacer.")+"</p></div></div><p id=\"form-error\" class=\"warning\" role=\"alert\" hidden></p>"),[
       {label:'Cancelar'},{label:'Eliminar estados',className:'danger',run:async()=>{
         try{
           const result=await queueRequest(()=>api.call('delete_saved_states',{device_id:d.id,expected_revision:revision}));
@@ -659,11 +756,14 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
   }
   async function copySavedStateEntity(d,id) {
     const record=(d.savedStates||[]).find(item=>item.id===id);if(!record)return;
+    await copyStateEntity(record.entity);
+  }
+  async function copyStateEntity(entity) {
     let copied=false;
-    try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(record.entity);copied=true;}}catch{}
+    try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(entity);copied=true;}}catch{}
     if(!copied){
       const focused=scope.activeElement,input=document.createElement('textarea');
-      input.value=record.entity;input.setAttribute('aria-hidden','true');input.style.cssText='position:fixed;left:-9999px;top:0;';
+      input.value=entity;input.readOnly=true;input.setAttribute('aria-hidden','true');input.style.cssText='position:fixed;left:-9999px;top:0;';
       root.appendChild(input);input.select();
       try{copied=document.execCommand('copy');}catch{}
       input.remove();focused?.focus({preventScroll:true});
@@ -1183,13 +1283,13 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     if(independentSending){toast('Espera a que termine el envío.');return;}
     if(saveFailed&&!target.hasAttribute('data-home')&&!target.dataset.open&&!target.dataset.copyStateEntity){toast('Recarga el panel para continuar con la configuración confirmada.');return;}
     if(!isAdmin&&!target.dataset.open&&!target.dataset.button&&!target.hasAttribute('data-home')&&!target.dataset.viewSavedState&&!target.dataset.copyStateEntity){toast('Necesitas permisos de administrador para editar IR Pro.');return;}
-    if(target.hasAttribute('data-home')){view='home';editing=false;render();return;}
+    if(target.hasAttribute('data-home')){openStateList=null;view='home';editing=false;render();return;}
     if(target.hasAttribute('data-add-emitter')){addEmitter();return;}
     if(target.dataset.addDevice){newDevice(target.dataset.addDevice);return;}
     if(target.dataset.deviceMenu){deviceMenu(target.dataset.deviceMenu);return;}
     if(target.dataset.emitterMenu){emitterMenu(target.dataset.emitterMenu);return;}
     if(!isAdmin&&!target.dataset.open&&!target.dataset.button&&!target.hasAttribute('data-home')&&!target.dataset.viewSavedState&&!target.dataset.copyStateEntity){toast('Necesitas permisos de administrador para editar IR Pro.');return;}
-    if(target.dataset.open){model.selected=target.dataset.open;view='remote';editing=false;render();return;}
+    if(target.dataset.open){openStateList=null;model.selected=target.dataset.open;view='remote';editing=false;render();return;}
     const d=selected();if(!d)return;
     if(target.hasAttribute('data-guided')){
       if(signalBusy||pendingSaves){toast('Espera a que termine la operación en curso.');return;}

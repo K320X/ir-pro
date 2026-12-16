@@ -1,6 +1,17 @@
 // Source-language keys are deliberately independent of saved remote names.
 // Only UI labels reference this catalogue; IR values and entity IDs stay stable.
 const english = {
+  'Borrar estados aprendidos':'Delete learned states',
+  'Se conservan el perfil guiado y las combinaciones que puede generar.':'The guided profile and its supported combinations are kept.',
+  'Generado':'Generated',
+  'Aprendido':'Learned',
+  'Anterior':'Previous',
+  'Buscar estado o entidad':'Search states or entities',
+  '{start}–{end} de {count}':'{start}–{end} of {count}',
+  'Sin resultados':'No results',
+  'Cargando entidades…':'Loading entities…',
+  'Registrando entidades…':'Registering entities…',
+  'Vuelve a abrir la lista para cargar las entidades.':'Reopen the list to load the entities.',
   'En esta configuración se guardan las capturas exactas. Para detectar LG usa Frío o Calor con pasos de 1 °C, 3 o 5 velocidades y oscilación independiente.':'These settings save exact captures. LG detection requires Cool or Heat with 1 °C steps, 3 or 5 fan speeds and independent swing.',
   'Ajuste aprendido':'Adjustment learned',
   'Encendido aprendido':'Power on learned',

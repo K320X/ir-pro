@@ -6,7 +6,9 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import tempfile
-from types import SimpleNamespace
+import sys
+from types import ModuleType, SimpleNamespace
+from unittest.mock import patch
 import unittest
 from uuid import uuid4
 
@@ -122,6 +124,242 @@ class GuidedTests(unittest.IsolatedAsyncioTestCase):
         get_studio(model)["state"] = state
         await self.manager.async_save_model(model, self.manager.revision)
         return await self.manager.async_send_state(DEVICE, state, action=action, expected_revision=self.manager.revision)
+
+    def register_buttons(self, batch):
+        """Create registry rows synchronously like an HA platform after setup."""
+        for button in batch:
+            if self.hass.er.async_get_entity_id("button", "ir_pro", button.key):
+                continue
+            entity = button.entity_id
+            self.assertNotIn(entity, self.hass.er.entities)
+            self.hass.er.entities[entity] = SimpleNamespace(
+                id=uuid4().hex, entity_id=entity, unique_id=button.key, disabled_by=None,
+                config_entry_id="entry", platform="ir_pro", domain="button",
+            )
+
+    @staticmethod
+    def make_button(manager, key):
+        return SimpleNamespace(key=key, entity_id=manager.find_function(key)[2]["entity"], hass=None)
+
+    async def install_buttons(self):
+        self.hass.config.language = "es"
+        await self.manager.async_register_platform("button", self.register_buttons, self.make_button)
+        return (await self.manager.async_state_entities(DEVICE))["rows"]
+
+    async def test_automation_buttons_cover_every_combination_without_duplicate_recordings(self):
+        self.assertEqual(await self.install_buttons(), [])
+        result = await self.run_guide("apply", "lg2")
+        studio = get_studio(result["model"])
+        self.assertEqual(studio["guide"]["generatedCount"], 282)
+        rows = (await self.manager.async_state_entities(DEVICE))["rows"]
+        self.assertEqual(len(rows), 282)
+        self.assertEqual(len({r["entity"] for r in rows}), 282)
+        self.assertEqual(sum(not row["settings"]["power"] for row in rows), 1)
+        self.assertEqual(len(studio["savedStates"]), 1)
+        self.assertEqual(len(result["model"]["emitters"][0]["devices"][0]["functions"]), 9)
+        self.assertEqual(get_function(result["model"]), get_function(self.initial))
+        self.assertNotIn("preset:", json.dumps(self.hass.storage))
+        self.assertNotIn("preset:", json.dumps(result))
+        expected = set()
+        for mode in ("heat", "cool", "auto", "fan", "dry"):
+            for fan in (*lg.FAN_VALUES, "auto"):
+                for target in ((None,) if mode in ("dry", "fan") else range(16, 31)):
+                    expected.add((mode, fan, target))
+        actual = {(s["mode"], s["fan"], s.get("temperature"))
+                  for row in rows if (s := row["settings"])["power"]}
+        self.assertEqual(actual, expected - {("heat", "high", 22)})
+        self.assertEqual(self.hass.services.calls, [])
+        self.assertFalse(any("command" in r or "ref" in r for r in rows))
+        await self.manager.async_press(FUNCTION)
+        self.assertEqual(self.hass.services.calls[-1][2]["command"], self.manager.signals[REF]["command"])
+
+    async def test_absolute_targets_then_dry_and_off_leave_independent_settings_intact(self):
+        await self.run_guide("apply", "lg2")
+        rows = await self.install_buttons()
+        def state():
+            return get_studio(self.manager.model)["state"]
+        for index, (suffix, word) in enumerate((
+            ("encendido_calor_26_c_ventilador_3", 0x8804B21),
+            ("encendido_calor_28_c_ventilador_3", 0x8804D23),
+            ("encendido_deshumidificar_ventilador_automatico", 0x8801056),
+            ("apagado", lg.OFF),
+        ), 1):
+            row = next(r for r in rows if r["entity"].endswith("_" + suffix))
+            before = deepcopy(state())
+            await self.manager.async_press(row["id"])
+            self.assertEqual(state(), {**before, **row["settings"]})
+            self.assertEqual(len(self.hass.services.calls), index)
+            command = self.hass.services.calls[-1][2]["command"]
+            sent = lg.decode(command[4:]) if command.startswith("b64:") else lg.decode(self.codes[command])
+            self.assertEqual(sent, word)
+        self.assertEqual(state(), settings(power=False, mode="dry", temperature=28, fan="auto", swing="position_6"))
+        self.assertEqual(get_studio(self.hass.saved[-1]["model"])["state"], state())
+
+    async def test_automation_reconciliation_preserves_renames_and_disallows_stale_actions(self):
+        await self.run_guide("apply", "lg2")
+        rows = await self.install_buttons()
+        row = next(r for r in rows if r["entity"].endswith("calor_26_c_ventilador_3"))
+        self.hass.er.async_update_entity(row["entity"], new_entity_id="button.custom_target")
+        self.manager = self.manager_class(self.hass, self.manager.entry)
+        await self.manager.async_load()
+        reloaded = await self.install_buttons()
+        self.assertIn({**row, "entity": "button.custom_target"}, reloaded)
+        self.assertEqual(len(reloaded), len(rows))
+        config = options()
+        config["limits"]["heat"]["high"] = 25
+        await self.manager.async_guided(DEVICE, self.manager.revision, "limits", config)
+        self.assertEqual(len(await self.install_buttons()), 252)
+        self.assertFalse(self.manager.function_available(row["id"]))
+        with self.assertRaises(error):
+            await self.manager.async_press(row["id"])
+        await self.manager.async_guided(DEVICE, self.manager.revision, "disable")
+        self.assertEqual(await self.install_buttons(), [])
+        await self.manager.async_guided(DEVICE, self.manager.revision, "limits", options())
+        await self.manager.async_guided(DEVICE, self.manager.revision, "enable")
+        self.assertEqual(await self.install_buttons(), reloaded)
+        model = deepcopy(self.manager.model)
+        get_studio(model)["rows"][1]["cells"][1]["sendMode"] = "independent"
+        await self.manager.async_save_model(model, self.manager.revision)
+        self.assertEqual(await self.install_buttons(), [])
+        self.assertEqual(self.hass.services.calls, [])
+        model["emitters"][0]["devices"] = []
+        await self.manager.async_save_model(model, self.manager.revision)
+        self.assertFalse(any(e.platform == "ir_pro" for e in self.hass.er.entities.values()))
+
+    async def test_generated_button_response_failure_does_not_change_the_display(self):
+        await self.run_guide("apply", "lg2")
+        row = (await self.install_buttons())[1]
+        original = deepcopy(self.manager.model)
+        async def fail(*args):
+            raise OSError("fake failure")
+        self.hass.services.hook = fail
+        with self.assertRaises(error):
+            await self.manager.async_press(row["id"])
+        self.assertEqual(self.manager.model, original)
+        self.assertEqual(self.manager.revision, 2)
+        self.hass.states.values["remote.ir_salon"].state = "unavailable"
+        self.assertFalse(self.manager.function_available(row["id"]))
+        self.assertEqual(len(self.hass.services.calls), 1)
+
+    async def test_real_entity_class_and_no_command_on_registry_or_source_change(self):
+        await self.run_guide("apply", "lg2")
+        row = (await self.install_buttons())[1]
+        api, entity = ModuleType("homeassistant.components.button"), ModuleType("homeassistant.helpers.entity")
+        api.ButtonEntity = type("ButtonEntity", (), {})
+        entity.Entity = type("Entity", (), {})
+        entity.DeviceInfo = dict
+        with fake_ha_modules(), patch.dict(sys.modules, {"homeassistant.components.button": api, "homeassistant.helpers.entity": entity}):
+            button = backend_module("button").IRProButton(self.manager, row["id"])
+        self.assertEqual(button.entity_id, row["entity"])
+        self.assertEqual(button.device_info["identifiers"], {("ir_pro", DEVICE)})
+        self.assertEqual(button._attr_unique_id, row["id"])
+        self.assertTrue(button.available)
+        seen = []
+        self.manager.async_add_listener(lambda: seen.append(button.available), preset=True)
+        await self.manager.async_start()
+        for event in ("create", "remove", "update"):
+            await self.hass.bus.async_fire("entity_registry_updated", {"entity_id": row["entity"], "action": event})
+        self.assertEqual(seen, [])
+        for status in ("unavailable", "on"):
+            self.hass.states.values["remote.ir_salon"].state = status
+            await self.hass.bus.async_fire("state_changed", {"entity_id": "remote.ir_salon"})
+        self.assertEqual(seen, [False, True])
+        with self.assertRaises(error):
+            await self.manager.async_learn(SOURCE, DEVICE, row["id"], "press")
+        self.assertEqual(self.hass.services.calls, [])
+        await button.async_press()
+        self.assertEqual(len(self.hass.services.calls), 1)
+        self.assertEqual(get_studio(self.manager.model)["state"], {**get_studio(self.initial)["state"], **row["settings"]})
+        await self.manager.async_unload()
+
+    async def test_collision_and_new_manual_capture_do_not_break_existing_targets(self):
+        original_id = "button.ir_salon_split_salon_encendido_calor_26_c_ventilador_3"
+        self.hass.er.entities[original_id] = SimpleNamespace(
+            id="unrelated", entity_id=original_id, platform="other", config_entry_id="other",
+            unique_id="other", device_id=None, disabled_by=None,
+        )
+        await self.install_buttons()
+        await self.run_guide("apply", "lg2")
+        rows = (await self.manager.async_state_entities(DEVICE))["rows"]
+        target = next(row for row in rows if row["entity"] == original_id + "_2")
+        model = deepcopy(self.manager.model)
+        device = model["emitters"][0]["devices"][0]
+        fn, state = deepcopy(get_function(model)), deepcopy(get_studio(model)["savedStates"][0])
+        fn.update(key="new_learning", entity=original_id)
+        state.update(id=fn["key"], settings=target["settings"])
+        device["functions"].append(fn)
+        device["studio"]["savedStates"].append(state)
+        device["layout"]["rows"].append(dict(id="new", columns=1, height=2, cells=[fn["key"]]))
+        await self.manager.async_save_model(model, self.manager.revision)
+        self.assertIn(target, (await self.manager.async_state_entities(DEVICE))["rows"])
+        self.assertEqual(self.manager.find_function("new_learning")[2]["entity"], original_id + "_3")
+        self.assertEqual(self.hass.er.async_get(original_id).platform, "other")
+        self.assertEqual(self.hass.services.calls, [])
+
+    async def test_complete_remote_reuses_18_captures_and_checks_every_generated_command(self):
+        # A synthetic remote with a full temperature series and three other keys.
+        model = deepcopy(self.initial)
+        device = model["emitters"][0]["devices"][0]
+        studio = get_studio(model)
+        for index, target in enumerate([
+            *[dict(power=True, mode="heat", temperature=t, fan="speed_5") for t in range(16, 31)],
+            dict(power=True, mode="cool", temperature=22, fan="low"), dict(power=False),
+        ]):
+            fn, saved = deepcopy(device["functions"][0]), deepcopy(studio["savedStates"][0])
+            fn.update(key=f"historical_{index}", entity=f"button.historical_{index}")
+            saved.update(id=fn["key"], settings=target)
+            if not target["power"]:
+                saved["controlled_fields"] = ["power"]
+            device["functions"].append(fn)
+            studio["savedStates"].append(saved)
+            device["layout"]["rows"].append(dict(id=f"row_{index}", columns=1, height=2, cells=[fn["key"]]))
+        await self.manager.async_save_model(model, 1)
+        await self.install_buttons()
+        previous = {e.unique_id: e.entity_id for e in self.hass.er.entities.values()}
+        await self.manager.async_guided(DEVICE, 2, "apply", options(), self.refs, "lg2", "es")
+        rows = await self.install_buttons()
+        self.assertEqual(len(rows), 265)
+        self.assertTrue(all(r["settings"]["power"] for r in rows))
+        self.assertEqual(self.hass.services.calls, [])
+        self.assertTrue(all(self.hass.er.async_get(entity).unique_id == key for key, entity in previous.items()))
+        words = set()
+        for row in rows:
+            state = {**studio["state"], **row["settings"]}
+            command = guide.resolve(get_studio(self.manager.model)["guide"], state, "on", options()["limits"])
+            code = self.codes[self.manager.signals[command["ref"]]["command"]] if "ref" in command else command["command"][4:]
+            word = lg.decode(code)
+            self.assertEqual(word, lg.climate_word(state, "on", options()))
+            self.assertFalse(word & 0x8000)
+            words.add(word)
+        self.assertEqual(len(words), 265)
+        self.assertEqual(len(get_studio(self.manager.model)["savedStates"]), 18)
+
+    async def test_missing_manual_signal_and_other_profile_sizes(self):
+        await self.run_guide("apply", "lg2")
+        model = deepcopy(self.manager.model)
+        get_function(model)["signal_refs"] = {}
+        await self.manager.async_save_model(model, 2)
+        self.assertEqual(len(await self.install_buttons()), 283)
+        self.assertFalse(self.manager.function_available(FUNCTION))
+        device = self.manager.model["emitters"][0]["devices"][0]
+        studio = device["studio"]
+        for count, automatic in ((3, True), (3, False), (5, False)):
+            studio["guide"]["config"].update(count=count, automatic=automatic)
+            studio["rows"][1]["cells"][1].update(fanSpeedCount=count, fanAuto=automatic)
+            studio["limits"]["cool"].update(low=18, high=28)
+            studio["limits"]["auto"]["step"] = 0.5
+            buttons = list(backend_module("presets").buttons(self.manager.model["emitters"][0], device, "en", {}))
+            self.assertEqual(len(buttons), (11+15+2)*(count+automatic)+1)
+            self.assertFalse(any(b["settings"].get("mode") == "auto" for b in buttons))
+            self.assertEqual(buttons[0]["name"], "Off")
+
+    async def test_no_synthetic_buttons_for_unknown_profiles_and_no_stale_lookups(self):
+        self.path.write_text("{}", encoding="utf-8")
+        await self.run_guide("apply", "manual")
+        self.assertEqual(await self.install_buttons(), [])
+        with self.assertRaises(error):
+            await self.manager.async_state_entities("missing")
+        self.assertEqual(self.hass.services.calls, [])
 
     async def test_complete_plan_transaction_then_generated_commands_and_reload(self):
         self.assertEqual(len((await self.run_guide("plan"))["plan"]), 15)

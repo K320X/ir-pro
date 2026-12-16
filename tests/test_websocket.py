@@ -30,6 +30,7 @@ class WebSocketTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.manager = SimpleNamespace(
             envelope=Mock(return_value={"revision": 1}),
+            async_state_entities=AsyncMock(return_value={"rows": []}),
             async_save_model=AsyncMock(return_value={"revision": 2}),
             async_learn=AsyncMock(return_value={"signal_ref": "reference", "learned": True, "needs_test": False}),
             async_test_signal=AsyncMock(return_value={"status": "sent_unconfirmed"}),
@@ -65,6 +66,15 @@ class WebSocketTests(unittest.IsolatedAsyncioTestCase):
         self.manager.envelope.assert_not_called()
         connection.send_error.assert_called_once()
         self.assertEqual(connection.send_error.call_args.args[1], "permission_denied")
+
+    async def test_generated_entity_ids_require_authentication_and_device_scope(self):
+        msg = {"id": 4, "device_id": "remote"}
+        await self.websocket.ws_state_entities(self.hass, self.connection(authenticated=False), msg)
+        self.manager.async_state_entities.assert_not_awaited()
+        connection = self.connection(admin=True)
+        await self.websocket.ws_state_entities(self.hass, connection, msg)
+        self.manager.async_state_entities.assert_awaited_once_with("remote")
+        connection.send_result.assert_called_once_with(4, {"rows": []})
 
     async def test_nonadmin_cannot_mutate_learn_confirm_or_send(self):
         for command, payload, manager_method in self.commands():

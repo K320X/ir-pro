@@ -182,6 +182,21 @@ vm.runInContext('deleteAllSavedStates(d)',bulkContext);
 assert.deepEqual(Array.from(bulkDialog.buttons,button=>button.label),['Cancelar','Eliminar estados']);assert.equal(bulkCalls.length,0);assert.equal(JSON.stringify(bulkContext.model),bulkBefore);
 assert.match(bulkDialog.body,/class="warning" role="alert"/);assert.match(bulkDialog.body,/⚠/);assert.match(bulkDialog.body,/Eliminación definitiva/);assert.match(bulkDialog.body,/automatizaciones, scripts y paneles/);assert.match(bulkDialog.body,/no se puede deshacer/);assert.equal(bulkDialog.buttons[0].run,undefined);
 const tableWithBulk=vm.runInContext('stateTable(d,null)',bulkContext);assert.match(tableWithBulk,/<\/table>.*data-delete-all-states/s);
+assert.match(tableWithBulk,/^<details class="state-list" data-state-list><summary>/);
+assert.ok(!tableWithBulk.includes(' open>'),'The list starts collapsed');
+const catalogDevice={...bulkContext.d,guide:{generatedCount:282}};
+bulkContext.withProfile=catalogDevice;
+const collapsed=vm.runInContext('stateTable(withProfile,null)',bulkContext);
+assert.match(collapsed,/<span class="state-total">283<\/span>/);
+assert.ok(!collapsed.includes('data-copy-state-entity'),'Do not render the whole catalogue at startup');
+assert.match(collapsed,/data-state-search/);
+bulkContext.generated=[{id:'preset:ac:heat:26:high',name:'Calor 26 °C',entity:'button.heat_26',generated:true}];
+const page=vm.runInContext('stateTable(withProfile,null,generated)',bulkContext);
+assert.match(page,/data-view-preset="preset:ac:heat:26:high"/);
+assert.match(page,/data-copy-state-entity="preset:ac:heat:26:high"/);
+assert.ok(!page.includes('data-delete-saved-state')&&!page.includes('data-delete-all-states'));
+assert.match(page,/Generado/);
+assert.match(page,/<code>button.heat_<wbr>26<\/code>/);
 // New states are appended. Repeated renders must not reverse the stored list
 // or move copy/selection actions to a different entity, even without dates.
 const tableStates=[

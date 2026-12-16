@@ -58,6 +58,16 @@ En **Estado actual**, abre **Aprendizaje guiado**. Configura encendido, modo, te
 
 La detección consulta en local los [códigos aprendidos por Broadlink](https://www.home-assistant.io/integrations/broadlink/#learned-codes-storage-location) del receptor y las muestras elegidas. IR Pro nunca escribe en el archivo de Broadlink. Si el archivo no está disponible, utiliza únicamente las capturas nativas. Puedes consultar el protocolo en [ESPHome](https://github.com/esphome/esphome/blob/dev/esphome/components/climate_ir_lg/climate_ir_lg.cpp).
 
+### Automatizar una combinación
+
+Con un perfil LG2 activo y verificado, abre **Estados y entidades** debajo de **Estado actual**. Busca por modo, temperatura, ventilador o identificador. Copia la entidad y usa la acción **Botón → Pulsar** (`button.press`) en una automatización de Home Assistant. Pulsar sobre el nombre de una fila solo previsualiza los ajustes. La lista se abre bajo demanda y muestra diez resultados por página. Las acciones de aprendizaje del estado actual quedan a la vista.
+
+<img src="images/state-entities-es.png" alt="Seis opciones de calor a 26 °C con sus entidades de Home Assistant, el buscador y el icono para copiar" width="720">
+
+Cada botón generado envía una orden de encendido con todos los ajustes, incluso si la pantalla ya indica Encendido. Por ejemplo, pide Calor a 26 °C con ventilador 3. Pasados 30 minutos, comprueba de nuevo el sensor de temperatura ambiente y pide 28 °C solo si la habitación sigue fría. Usa **Apagado** para detener el equipo. Deshumidificar y Ventilación funcionan sin temperatura objetivo. Oscilación y Luz siguen siendo independientes.
+
+**Aprendido** identifica tus grabaciones. Conservan sus entidades y señales. Si ya hay una grabación de encendido para la misma combinación, se aprovecha ese botón. **Generado** identifica los botones que aporta el perfil sin grabarlos uno a uno. Con tres modos de 16 a 30 °C, dos sin temperatura y seis opciones de ventilador tendrás 282 combinaciones de encendido y un apagado. El aprendizaje guiado comprueba una muestra. Prueba en tu equipo los modos y velocidades que vayas a automatizar.
+
 ### Aprender un estado completo
 
 El intervalo inicial en Calor, Frío y Automático es de **16 a 30 °C**. En **Aprendizaje guiado → Guardar límites** puedes cambiarlo, usar medios grados y definir límites por modo. Deshumidificar y Ventilación funcionan sin temperatura objetivo. Elige valores que admita tu mando físico. Los estados que ya guardaste conservan sus señales e identificadores.
@@ -125,11 +135,11 @@ La configuración se almacena en Home Assistant, no en el almacenamiento del nav
 
 - **Broadlink:** actualmente se aprende y transmite mediante sus entidades `remote`. Otros adaptadores IR aún no están admitidos.
 - **Estado estimado:** el envío IR habitual no confirma la recepción. La pantalla refleja los ajustes estimados de IR Pro, no una medición del aparato. Usar el mando original fuera de una sesión de aprendizaje no sincroniza IR Pro automáticamente. Esta limitación también existe en el [control de climatización IR sin un receptor compatible](https://esphome.io/components/climate/climate_ir/).
-- La generación de combinaciones requiere un perfil LG2 de 28 bits verificado. IR Pro no crea una entidad de climatización ni una entidad por cada posible combinación generada.
+- Las combinaciones generadas requieren un perfil LG2 de 28 bits verificado. Al desactivar el perfil o reducir los límites, los botones generados afectados dejan de estar disponibles. Sus identificadores se reservan para cuando vuelvan a estar activos mientras el mando conserve el perfil.
 - **Envíos explícitos:** cargar, guardar, duplicar o reiniciar no envía señales por sí solo. Una captura se puede guardar al recibirla. IR Pro comprueba el comando almacenado en Broadlink con cero repeticiones, sin emitir IR; la prueba física sigue siendo opcional.
 - **Sensores de ambiente:** temperatura y humedad se detectan en el dispositivo de Home Assistant del emisor. No dependen de nombres de entidad fijados a mano ni seleccionan cualquier termómetro de la habitación. Solo aparecen las lecturas disponibles.
 - **Copias:** duplicar conserva la distribución y el aspecto. En el mismo emisor se pueden reutilizar las señales; en otro deben aprenderse allí, porque los códigos almacenados en Broadlink no se transfieren. Los mandos existentes no se trasladan entre emisores.
-- **Eliminación:** borrar una función o un mando elimina sus datos y entidades de IR Pro. Revisa las automatizaciones que los usen. La integración física de Broadlink y sus códigos aprendidos permanecen. **Borrar todos los estados** elimina solo las grabaciones combinadas y sus entidades, conservando el diseño y las acciones independientes.
+- **Eliminación:** borrar una función o un mando elimina sus datos y entidades de IR Pro. Revisa las automatizaciones que los usen. La integración física de Broadlink y sus códigos aprendidos permanecen. **Borrar estados aprendidos** (o **Borrar todos los estados** en mandos manuales) elimina las grabaciones combinadas y sus entidades. Se conservan el diseño, las acciones independientes y el perfil guiado. Una combinación compatible puede seguir disponible como botón generado.
 - **Acceso:** el panel de gestión requiere permisos de administrador. El uso normal de las entidades sigue los permisos de Home Assistant.
 
 ## Actualizaciones y recuperación
