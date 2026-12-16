@@ -1,10 +1,10 @@
-import {openGuide,guideActive,guideStatus,limitTarget} from './ir-pro-guided.js?v=1.2.2';
-import {icon} from './ir-pro-icons.js?v=1.2.2';
-import {importModel,exportModel,reconcileCanonical,independentStateEffect,linkedActionEffect,actionStateField,controlledStateFields,recordStateFields,projectState,scopedStateKey,stateRecordMatches,findSavedState} from './ir-pro-model.js?v=1.2.2';
-import {mountIconPickers} from './ir-pro-pickers.js?v=1.2.2';
-import {createModalScrollLock} from './ir-pro-modal-scroll.js?v=1.2.2';
-import {createControlEditor,controlNeedsState} from './ir-pro-editing.js?v=1.2.2';
-import {createI18n} from './ir-pro-i18n.js?v=1.2.2';
+import {openGuide,guideActive,guideStatus,limitTarget} from './ir-pro-guided.js?v=1.3.0';
+import {icon} from './ir-pro-icons.js?v=1.3.0';
+import {importModel,exportModel,reconcileCanonical,independentStateEffect,linkedActionEffect,actionStateField,controlledStateFields,recordStateFields,projectState,scopedStateKey,stateRecordMatches,findSavedState} from './ir-pro-model.js?v=1.3.0';
+import {mountIconPickers} from './ir-pro-pickers.js?v=1.3.0';
+import {createModalScrollLock} from './ir-pro-modal-scroll.js?v=1.3.0';
+import {createControlEditor,controlNeedsState} from './ir-pro-editing.js?v=1.3.0';
+import {createI18n} from './ir-pro-i18n.js?v=1.3.0';
 export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n('es')) {
   const scope=root.getRootNode(),lifecycle=new AbortController();
   let disposed=false,catalog=initial.catalog||[],revision=initial.revision||0,saveQueue=Promise.resolve(true),saveFailed=false,actionError='',signalBusy=false,independentSending=false,operation=0,pendingSaves=0,unsubscribe=null,lastAmbientSnapshot='',deferredEnvelope=null,scrollGeneration=0,inputGeneration=0,lastRenderedRoute='';
@@ -523,7 +523,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     return '<section class="state-capture-panel" aria-labelledby="current-state-title"><div class="state-capture-heading"><h2 id="current-state-title">'+h('Estado actual')+'</h2><span class="state-status '+(ready||guide?'available':'missing')+'">'+h(status)+'</span></div><p class="state-summary">'+(fields.length?configurationHTML(d.state,fields):h('Todos los ajustes se controlan por separado.'))+'</p>'+
       '<div class="state-capture-actions">'+(record?'<button class="btn primary" data-relearn-state="'+esc(record.id)+'">'+glyph('radio')+h(ready?'Reaprender señal':'Aprender señal del mando original')+'</button>'+(ready?'<button class="btn danger" data-clear-state-signal="'+esc(record.id)+'">'+glyph('trash')+h('Borrar señal')+'</button>':'')+'<button class="btn danger" data-delete-saved-state="'+esc(record.id)+'">'+glyph('trash')+h('Eliminar estado y entidad')+'</button>':fields.length?'<button class="btn primary" data-learn-state>'+glyph('radio')+h('Aprender estado')+'</button>':'')+
       (d.type==='stateful'&&isAdmin?'<button class="btn" data-guided>'+h('Aprendizaje guiado')+'</button>':'')+
-      (d.guide&&guideActive(d)&&d.state.power&&isAdmin&&guide!=='Protocolo LG'&&record?.intent!=='adjust'?'<button class="btn" data-learn-adjust>'+h(findSavedState(d,d.state,fields,'adjust')?'Reaprender ajuste':'Aprender ajuste')+'</button>':'')+
+      (d.guide&&guideActive(d)&&d.state.power&&isAdmin&&guide!=='Protocolo LG'&&guide!==d.guide.label&&record?.intent!=='adjust'?'<button class="btn" data-learn-adjust>'+h(findSavedState(d,d.state,fields,'adjust')?'Reaprender ajuste':'Aprender ajuste')+'</button>':'')+
       '</div>'+(!guide&&!ready&&fields.length?'<p class="small muted state-capture-hint">'+h(record?'La entidad se conserva. Aprende una señal para volver a utilizar este estado.':!fields.includes('power')?'Prepara estos ajustes en el mando original y aprende la señal que los envía.':d.state.power?'Prepara estos mismos ajustes en el mando original y aprende la señal para guardar este estado.':'Aprende la señal de apagar del mando original.')+'</p>':'')+stateTable(d,record)+'</section>';
   }
   function stateTable(d,current,page=null) {
@@ -546,7 +546,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
   function mountStateList(d,list) {
     const input=$('[data-state-search]',list),range=$('[data-state-range]',list),pages=$('.state-pages',list);
     const previous=$('[data-state-back]',list),next=$('[data-state-next]',list),table=$('table',list);
-    const linked=['power','mode','temperature','fan'],size=10;
+    const linked=d.guide?.fields||['power','mode','temperature','fan'],size=10;
     const manual=(d.savedStates||[]).slice().reverse();
     const state=openStateList?.id===d.id?openStateList:{id:d.id,query:'',index:0};
     if(state.count!==d.guide?.generatedCount){delete state.rows;state.count=d.guide?.generatedCount;}
@@ -633,7 +633,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     while(allEntityRecords().some(record=>record.id!==id&&record.entity===entity))entity=stem+'_'+n++;
     return entity;
   }
-  async function captureSignal(d,key,signal,modalSignal) {
+  async function captureSignal(d,key,signal,modalSignal,setupSource) {
     const token=++operation,capture_id=uid();
     signalBusy=true;
     let cancelPending;
@@ -655,7 +655,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
           };
         });
         try{
-          const request=api.call('learn',{source_id:emitterFor(d.id).sourceId,device_id:d.id,function_key:key,signal,capture_id});
+          const request=api.call('learn',{source_id:setupSource||emitterFor(d.id).sourceId,device_id:d.id,function_key:key,signal,capture_id,...(setupSource?{setup:true}:{})});
           return await Promise.race([request,stopped]);
         }finally{cancelPending=null;clearTimeout(timer);}
       });
@@ -881,7 +881,13 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
       if (!temperatureAvailable(d)) {toast('Este modo no permite ajustar la temperatura.');return false;}
       const next=d.limits?limitTarget(d,b.action==='temp_up'?1:-1):clamp(s.temperature+(b.action==='temp_up'?1:-1),temperatureRange.min,temperatureRange.max,24);
       if(next===s.temperature){toast('Límite de temperatura: {temperature} °C.',{temperature:locale.number(s.temperature)});return false;}s.temperature=next;label=t('Temperatura {temperature} °C',{temperature:locale.number(s.temperature)});
-    } else if(b.action==='set_mode' && modes.some(v=>v.value===b.value)){s.mode=b.value;if(d.limits)s.temperature=limitTarget(d,0);label=t('Modo {mode}',{mode:t(currentMode(s).name).toLocaleLowerCase(locale.language)});}
+    } else if(b.action==='set_mode' && modes.some(v=>v.value===b.value)){s.mode=b.value;if(d.limits)s.temperature=limitTarget(d,0);
+      const cap=d.guide?.capabilities?.[s.mode];
+      if(cap&&guideActive(d)){
+        if(!cap.fans.includes(s.fan))s.fan=cap.fans[0];
+        if(cap.step)s.temperature=Math.min(cap.high,Math.max(cap.low,s.temperature));
+      }
+      label=t('Modo {mode}',{mode:t(currentMode(s).name).toLocaleLowerCase(locale.language)});}
     else if(b.action==='set_fan' && fans.some(v=>v.value===b.value)){s.fan=b.value;label=fanDescription(s.fan);}
     else if(b.action==='set_swing'&&swingStates.some(option=>option.value===b.value)){s.swing=b.value;label=swingDescription(s);}
     else if(b.action==='swing'){s.swing=swingValue(s)==='auto'?'off':'auto';label=swingDescription(s);}
@@ -899,6 +905,11 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     else if(b.group==='fan') choices=fanChoices(b).map(v=>({...v,icon:v.value==='auto'?'auto':'fan-speed-'+clamp(b.fanSpeedCount,1,5,3)+'-'+fans.indexOf(v),action:'set_fan',selected:d.state.fan===v.value}));
     else if(b.group==='swing') choices=swingChoices(b).map(option=>({...option,action:'set_swing',selected:swingValue(d.state)===option.value}));
     else choices=(b.children || []).map(child=>typeof child==='string'?({value:'',action:child,name:actionOptions.find(v=>v.value===child)?.name || 'Función',icon:({power_on:'power',power_off:'power-off',temp_up:'plus',temp_down:'minus',swing:'swing'})[child] || 'remote'}):child);
+    if(!independent&&d.guide?.config?.modes&&guideActive(d)){
+      if(b.group==='mode')choices=choices.filter(v=>d.guide.config.modes.includes(v.value));
+      const cap=d.guide.capabilities?.[d.state.mode];
+      if(b.group==='fan'&&cap)choices=choices.filter(v=>cap.fans.includes(v.value));
+    }
     if(!choices.length){toast('Edita esta carpeta para añadir sus botones.');return;}
     const official=['mode','fan','swing'].includes(b.group);
     showModal({userText:b.name},'<div class="modal-options">'+choices.map((v,i)=>{
@@ -909,13 +920,61 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
       $$('[data-group-option]',modalBody).forEach(element=>element.addEventListener('click',()=>{const choice=choices[Number(element.dataset.groupOption)];closeModal();execute(d,{...choice,type:'button',name:choice.name});},{signal:modalAbort.signal}));
     });
   }
+  function startSetup(emitter,d) {
+    const expected_revision=revision,sourceId=emitter.sourceId;
+    const request=(operation,data={})=>queueRequest(()=>api.call('setup',{
+      operation,device_id:d.id,expected_revision,...(operation==='plan'?{name:d.name,icon:d.icon,emitter_id:emitter.id}:{}),...data
+    }));
+    openGuide({creation:true,reconcile:receiveEnvelope,d,locale,modes,fans,showModal,modalBody,modalFoot,h,field,checkField,selectOptions,glyph,bindText,
+      signal:()=>modalAbort.signal,capture:signal=>captureSignal(d,uid(),'press',signal,sourceId),request,
+      finish:result=>{
+        if(disposed)return;
+        adoptCommandEnvelope(result,d,sourceId);
+        model.selected=d.id;view='remote';editing=false;closeModal();render();
+        verifyRegistrations(d);
+      }});
+  }
+  function verifyRegistrations(d) {
+    let timer;
+    showModal('Entidades de Home Assistant','<div class="guide-summary" role="status"></div><p id="form-error" class="warning" hidden></p>',[
+      {label:'Volver a comprobar',run:()=>check(0)},{label:'Cerrar',className:'primary'}
+    ],()=>{
+      modalAbort.signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
+      check(0);
+    });
+    async function check(attempt) {
+      clearTimeout(timer);
+      const life=modalAbort.signal,refresh=modalFoot.firstElementChild,output=$('.guide-summary',modalBody);
+      refresh.disabled=true;
+      if(!attempt){$('#form-error').hidden=true;bindText(output,'Comprobando el registro…');}
+      try{
+        const result=await api.call('setup',{operation:'status',device_id:d.id,expected_revision:revision});
+        if(life.aborted)return;
+        if(!result.total){bindText(output,'Mando creado sin señales compatibles. Aprende un estado para registrar su entidad.');return;}
+        output.innerHTML='<strong>'+h('{registered} de {total} entidades registradas',result)+'</strong><p>'+
+          h('{ready} disponibles para automatizaciones · {disabled} deshabilitadas',result)+'</p>'+
+          (result.ready<result.total?'<p class="small muted">'+h('Comprueba las señales pendientes, el emisor y las entidades deshabilitadas. Puedes volver a comprobar el registro sin crear otra copia.')+'</p>':'');
+        if(result.ready<result.total&&attempt<4)timer=setTimeout(()=>check(attempt+1),700*(attempt+1));
+      }catch(error){if(!life.aborted)formError(error);}
+      finally{if(!life.aborted)refresh.disabled=false;}
+    }
+  }
   function newDevice(emitterId) {
     const e=model.emitters.find(v=>v.id===emitterId);if(!e)return;
-    const hint=()=>{const value=$('#new-device-icon').value;bindText($('#template-description'),['air-vent','wind'].includes(value)?'Incluye pantalla, modos, temperatura, ventilador, oscilación y luz. Podrás editar todos los controles.':value==='tv'?'Incluye encendido y apagado, volumen, canales, fuente y teclado numérico. Podrás editar todos los controles.':'Incluye controles editables para aprender las señales de tu mando.');};
-    showModal('Añadir dispositivo',field('Nombre del dispositivo',("<input id=\"new-device-name\" maxlength=\"70\""+attr("placeholder","Por ejemplo, Televisor salón")+">"))+field('Icono','<select id="new-device-icon">'+selectOptions(deviceIcons,'air-vent')+'</select>')+'<p id="template-description" class="small muted"></p><p class="small muted">'+esc(e.name)+'</p><p id="form-error" class="warning" hidden></p>',[{label:'Cancelar'},{label:'Crear',className:'primary',run:()=>{
+    const hint=()=>{const value=$('#new-device-icon').value;
+      const option=$('#new-guide');
+      if(option){
+        option.closest('label').hidden=!['air-vent','wind'].includes(value);
+        if(option.closest('label').hidden)option.checked=false;
+        bindText(modalFoot.lastElementChild,option.checked?'Configurar mando':'Crear');
+      }
+      bindText($('#template-description'),['air-vent','wind'].includes(value)?'Incluye pantalla, modos, temperatura, ventilador, oscilación y luz. Podrás editar todos los controles.':value==='tv'?'Incluye encendido y apagado, volumen, canales, fuente y teclado numérico. Podrás editar todos los controles.':'Incluye controles editables para aprender las señales de tu mando.');};
+    showModal('Añadir dispositivo',field('Nombre del dispositivo',("<input id=\"new-device-name\" maxlength=\"70\""+attr("placeholder","Por ejemplo, Televisor salón")+">"))+field('Icono','<select id="new-device-icon">'+selectOptions(deviceIcons,'air-vent')+'</select>')+'<p id="template-description" class="small muted"></p><label class="choice small setup-choice"><input type="checkbox" id="new-guide"> '+h('Configurar con el mando original')+'</label><p class="small muted">'+esc(e.name)+'</p><p id="form-error" class="warning" hidden></p>',[{label:'Cancelar'},{label:'Crear',className:'primary',run:()=>{
       const name=$('#new-device-name').value.trim();if(!name){formError('Escribe un nombre para el dispositivo.');return;}
-      const d=newRemote(name,$('#new-device-icon').value);e.devices.push(d);model.selected=d.id;view='remote';editing=false;persist();closeModal();render();toast('Dispositivo creado en IR Pro.');
-    }}],()=>{hint();$('#new-device-icon').addEventListener('change',hint,{signal:modalAbort.signal});});
+      const d=newRemote(name,$('#new-device-icon').value);
+      if($('#new-guide')?.checked&&d.type==='stateful'){startSetup(e,d);return;}
+      e.devices.push(d);model.selected=d.id;view='remote';editing=false;persist();closeModal();render();toast('Dispositivo creado en IR Pro.');
+    }}],()=>{hint();$('#new-guide')?.addEventListener('change',hint,{signal:modalAbort.signal});$('#new-device-icon').addEventListener('change',hint,{signal:modalAbort.signal});});
   }
 
   function formError(message,params={}) {const element=$('#form-error');if(element){if(message&&typeof message==='object')bindError(element,message,typeof params==='string'?params:'No se ha podido completar la operación.');else{element.removeAttribute('data-ir-error');bindText(element,message,params);}element.hidden=false;}}
@@ -936,9 +995,13 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
         if(disposed)return;
         if(dialog.aborted){receiveEnvelope(result);return;}
         revision=result.revision;catalog=result.catalog||catalog;confirmedWire=copy(result.model);
+        const previousIds=new Set(model.emitters.flatMap(e=>e.devices.map(remote=>remote.id)));
         model=importModel(result.model,model.selected);
         model.emitters.forEach(emitter=>emitter.devices.forEach(validateDevice));
-        closeModal();render();toast('Duplicado creado con entidades nuevas.');
+        const copyDevice=model.emitters.find(item=>item.id===destination.id)?.devices.find(item=>!previousIds.has(item.id));
+        closeModal();render();
+        if(copyDevice?.guide)verifyRegistrations(copyDevice);
+        else toast('Duplicado creado con entidades nuevas.');
       }catch(error){if(!disposed&&!dialog.aborted)formError(error,'No se ha podido completar la operación.');}
     }}]);
   }

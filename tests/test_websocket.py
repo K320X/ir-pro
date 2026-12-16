@@ -50,6 +50,28 @@ class WebSocketTests(unittest.IsolatedAsyncioTestCase):
             send_error=Mock(), send_result=Mock(), send_event=Mock(), subscriptions={},
         )
 
+    async def test_setup_draft_is_admin_only_and_isolated_between_connections(self):
+        owner, other = self.connection(admin=True), self.connection(admin=True)
+        request = dict(id=1, device_id=DEVICE, operation="plan", expected_revision=1)
+        unauthorized = self.connection()
+        self.manager.async_setup_remote = AsyncMock(return_value={"plan": []})
+        await self.websocket.ws_setup(self.hass, unauthorized, request)
+        unauthorized.send_error.assert_called_once()
+        self.manager.async_setup_remote.assert_not_called()
+        await self.websocket.ws_setup(self.hass, owner, request)
+        draft = self.manager.async_setup_remote.await_args.args[0]
+        draft.update(id=DEVICE, records={})
+        learning = dict(id=2, device_id=DEVICE, source_id=SOURCE, signal="press", capture_id="draft",
+                        setup=True, function_key=FUNCTION)
+        await self.websocket.ws_learn(self.hass, other, learning)
+        other.send_error.assert_called_once()
+        self.manager.async_learn.assert_not_called()
+        await self.websocket.ws_learn(self.hass, owner, learning)
+        self.assertIs(self.manager.async_learn.await_args.kwargs["draft"], draft)
+        await self.websocket.ws_setup(self.hass, owner, dict(request, id=3, operation="cancel"))
+        self.assertFalse(draft)
+        self.assertFalse(owner.subscriptions)
+
     def commands(self):
         return [
             (self.websocket.ws_duplicate, {"device_id": "remote", "emitter_id": "emitter", "name": "Room", "expected_revision": 1}, "async_duplicate"),

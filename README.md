@@ -28,7 +28,7 @@ IR Pro makes the recording's meaning explicit:
 
 For example, an air conditioner can use **Remote settings** for mode, temperature, fan and power, while swing and light remain **Independent actions**. Changing swing then uses its own learned command. Swing is excluded from the combined recording's name and matching fields instead of creating unnecessary complete-state combinations.
 
-**Guided learning** checks the signals themselves. A supported LG2 remote can generate additional combinations. Other remotes can keep the exact captures and learn more as needed.
+**Guided learning** checks the signals themselves. Supported AC profiles can generate additional combinations. Other remotes can keep the exact captures and learn more as needed.
 
 ## One remote, different kinds of controls
 
@@ -44,7 +44,15 @@ For example, an air conditioner can use **Remote settings** for mode, temperatur
 
 The interface follows the Home Assistant user's language: **English and Spanish** are available, with English as the fallback. Number formatting follows the selected interface language. Your remote names, labels and entity IDs are not translated or renamed automatically.
 
-### Guided learning for an air conditioner
+### Set up a new air conditioner
+
+Open **Add device**, select either AC icon and check **Set up with the original remote**. Choose the actual modes, temperature limits, speeds and vane positions. Aim only for each final key press. Review the proposed layout, independent actions and number of complete states before creating the remote. Existing remotes keep their settings and entity IDs.
+
+The [profile table](docs/protocols.md) covers specific LG, Gree, Midea, Haier, AUX/Electra, Daikin, Mitsubishi Electric, TCL, Panasonic and Samsung formats. Model compatibility depends on captured packets. Additional keys that cannot be isolated stay pending. Test the actual appliance before using automations.
+
+IR Pro verifies Home Assistant registrations and availability after setup or duplication. **Check again** refreshes the counts without making a second copy.
+
+### Guided learning for an existing LG remote
 
 Open **Guided learning** under **Current state**. Set up power, mode, temperature and fan as remote settings. Use independent swing for the LG2 test. No brand entry is required.
 
@@ -60,11 +68,11 @@ Detection reads the [Broadlink learned codes](https://www.home-assistant.io/inte
 
 ### Automate a complete setting
 
-With an active, verified LG2 profile, expand **States and entities** below **Current state**. Search by mode, temperature, fan or entity ID. Copy the ID and use **Button → Press** (`button.press`) in a Home Assistant automation. Selecting a row previews the setting without sending IR. The list opens on demand and shows ten results per page. The current state's learning controls stay visible.
+With an active, verified AC profile, expand **States and entities** below **Current state**. Search by mode, temperature, fan or entity ID. Copy the ID and use **Button → Press** (`button.press`) in a Home Assistant automation. Selecting a row previews the setting without sending IR. The list opens on demand and shows ten results per page. The current state's learning controls stay visible.
 
 <img src="docs/images/state-entities-en.png" alt="Six Heat settings at 26 °C with their Home Assistant button IDs, a search field and copy buttons" width="720">
 
-Each generated button sends one complete power-on command with the selected settings, even if the display already says On. For example, request Heat at 26 °C with Fan 3. After 30 minutes, check the room temperature sensor again and request 28 °C only if the room is still too cold. Use **Off** to stop. Dry and Fan have no target temperature. Swing and light remain separate.
+Each generated button sends one complete power-on command with the selected settings, even if the display already says On. For example, request Heat at 26 °C with Fan 3. After 30 minutes, check the room temperature sensor again and request 28 °C only if the room is still too cold. Use **Off** to stop. Dry and Fan have no target temperature. LG2 keeps swing and light separate. Other profiles can include swing in each state.
 
 Existing recordings keep their IDs and commands. A matching learned power button covers that combination. **Generated** entries come from the profile and require no individual recording. A remote with three 16–30 °C modes, two modes without a target and six fan choices has 282 on combinations and one off button. The guide checks a sample of commands. Test the modes and speeds you rely on with your actual unit.
 
@@ -135,7 +143,7 @@ Changes are stored in Home Assistant rather than browser storage. Transmitter se
 
 - **Broadlink support:** learning and sending currently use Broadlink `remote` entities. Other IR adapters are not supported yet.
 - **Estimated appliance state:** ordinary IR communication provides no delivery confirmation. The display represents IR Pro's estimated settings, not a measurement of the appliance. Operating the original remote outside a learning session does not automatically synchronize IR Pro. This one-way limitation also applies to [IR climate control without a supported receiver](https://esphome.io/components/climate/climate_ir/).
-- Verified LG2 profiles expose supported combinations as button entities. Deactivating a profile or narrowing the limits makes the affected generated buttons unavailable. Their registry IDs are reserved for later reuse while the remote keeps its profile.
+- Verified AC profiles expose supported combinations as button entities. Deactivating a profile or narrowing the limits makes the affected generated buttons unavailable. Their registry IDs are reserved for later reuse while the remote keeps its profile.
 - **Explicit transmissions:** loading, saving, duplicating and restarting do not send IR automatically. A capture can be saved immediately. IR Pro checks Broadlink's stored command with zero repetitions, without emitting IR; testing the appliance's response remains optional.
 - **Room sensors:** temperature and humidity are discovered on the transmitter's Home Assistant device, not from hard-coded entity names or arbitrary room sensors. Only available readings are shown.
 - Choose **⋮ → Duplicate device**, select a transmitter and name the new remote. The copy includes the layout, settings, recordings, independent actions and guided profile with all supported combinations. The destination transmitter and remote names determine the new entity IDs. Existing automations keep targeting the original. If a required recording is missing, IR Pro stops before creating a partial remote.

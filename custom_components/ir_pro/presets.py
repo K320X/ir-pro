@@ -3,7 +3,7 @@
 import re
 import unicodedata
 
-from . import guided, protocol_lg as lg
+from . import ac_profiles, guided, protocol_lg as lg
 from .studio import active_controlled_fields, record_configuration_key, scoped_configuration_key
 
 _MODES = {
@@ -15,17 +15,21 @@ _MODES = {
 
 def active(studio):
     profile = studio.get("guide")
-    return bool(studio.get("type") == "stateful" and profile and profile["protocol"] == "lg2"
-                and profile["fields"] == guided.CLIMATE and profile["config"]["count"] in lg.FAN_CODES
+    return bool(studio.get("type") == "stateful" and profile
+                and ("calibration" in profile or profile["protocol"] == "lg2"
+                     and profile["fields"] == guided.CLIMATE and profile["config"]["count"] in lg.FAN_CODES)
                 and guided.active(studio, active_controlled_fields(studio, True)))
 
 
 def _targets(studio):
     """Enumerate just the combinations that the validated encoder can emit."""
+    if "calibration" in studio["guide"]:
+        yield from ac_profiles.targets(studio)
+        return
     config = studio["guide"]["config"]
     fans = (("auto",) if config["automatic"] else ()) + lg.FAN_VALUES[:config["count"]]
     yield {"power": False}
-    for mode in _MODES:
+    for mode in config.get("modes", _MODES):
         rule = studio["limits"][mode]
         if mode in ("dry", "fan"):
             temperatures = (None,)
@@ -53,6 +57,9 @@ def _label(settings, spanish):
     else:
         speed = lg.FAN_VALUES.index(settings["fan"]) + 1
         parts.append(("Ventilador " if spanish else "Fan ") + str(speed))
+    if swing := settings.get("swing"):
+        names = {"auto": "Oscilación" if spanish else "Swing", "off": "Sin oscilación" if spanish else "Swing off"}
+        parts.append(names.get(swing, ("Posición " if spanish else "Position ") + swing[-1]))
     return " · ".join(parts), icon
 
 
@@ -75,8 +82,10 @@ def buttons(emitter, device, language, registered):
     prefix = entity_slug(emitter["name"] + " " + device["name"])[:160].rstrip("_") or "ir_pro"
     for settings in _targets(studio):
         # Dry and fan ignore the prepared temperature when comparing saved states.
-        fields = guided.CLIMATE if settings["power"] else ["power"]
+        fields = studio["guide"]["fields"] if settings["power"] else ["power"]
         suffix = ":".join(str(settings.get(k, "-")) for k in ("mode", "temperature", "fan"))
+        if "swing" in settings:
+            suffix += ":" + settings["swing"]
         key = f"preset:{device['id']}:{suffix}"
         # Never withdraw an automation already in use when a user explicitly
         # adds a separate learned command after the guide was activated.

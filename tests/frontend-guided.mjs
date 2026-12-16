@@ -45,4 +45,16 @@ wire.emitters[0].devices[0].studio.guide=d.guide;
 const imported=importModel(wire).emitters[0].devices[0];
 assert.deepEqual(imported.limits,d.limits);
 assert.equal(guideStatus(imported),'Ajuste aprendido');
+assert.equal(stepCount({...config,extras:['light','eco']}),19);
+const combined=structuredClone(d);
+combined.rows[0].cells[1].sendMode='settings';
+combined.guide={enabled:true,config:{...config,modes:['cool','dry']},protocol:'gree64',label:'Gree 64',
+  fields:[...fields,'swing'],capabilities:{cool:{low:16,high:30,step:1,fans:['low']}}};
+combined.state={...state,power:true,mode:'cool',temperature:30,fan:'low'};
+assert.equal(guideStatus(combined),'Gree 64');
+assert.equal(limitTarget(combined,1),30);
+combined.state.mode='heat';
+assert.equal(guideStatus(combined),'');
+combined.rows[0].cells[1].swingPositionCount=2;
+assert.equal(guideActive(combined),false);
 console.log('Guided learning plan, bounds, profile ownership, scope changes and capture intents passed.');

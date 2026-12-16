@@ -15,7 +15,7 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN, EMPTY_MODEL, LEARN_TIMEOUT, STORAGE_KEY, STORAGE_VERSION, VERSION
-from . import duplication, guided, presets
+from . import ac_profiles, ac_protocols, duplication, guided, presets, setup_guide
 from .errors import IRProError
 from .localization import normalize_language
 from .validation import ENTITY, signal_is_learned, validate_model
@@ -154,10 +154,16 @@ class IRProManager:
             for device in emitter["devices"]:
                 profile = device.get("studio", {}).get("guide")
                 if profile:
-                    profile.pop("refs", None)
+                    has_samples = bool(profile.pop("refs", None))
+                    if "calibration" in profile:
+                        profile.pop("calibration")
+                        profile["label"] = ac_protocols.VARIANTS[profile["protocol"]].name
+                        profile["capabilities"] = ac_profiles.capabilities(profile, device["studio"]["limits"])
                     profile["generatedCount"] = self._preset_counts.get(device["id"], 0)
                     samples = guided.build_plan(profile["config"], profile["fields"])
                     profile["samples"] = [s for i, s in enumerate(samples, 1) if i not in profile["blocked"]]
+                    if not has_samples:
+                        profile["samples"] = []
         if notices:
             response["notices"] = notices
         return response
@@ -510,8 +516,15 @@ class IRProManager:
                 self._operations.discard(task)
 
     async def async_learn(self, source_id: str, device_id: str, function_key: str, signal: str,
-                          *, session: LearnSession | None = None) -> dict:
-        emitter, _ = self._find_device(device_id)
+                          *, session: LearnSession | None = None, draft=None) -> dict:
+        if draft is None:
+            emitter, _ = self._find_device(device_id)
+        else:
+            if (not draft or draft["id"] != device_id or draft["revision"] != self.revision
+                    or signal != "press" or len(draft["records"]) >= 128 or time.monotonic() >= draft["expires"]):
+                guided.invalid()
+            emitter = {"sourceId": draft["source"]}
+            captures = draft["records"]
         if emitter["sourceId"] != source_id or signal not in ("press", "on", "off"):
             raise IRProError("invalid_signal", "El dispositivo y la señal no corresponden al emisor.")
         found = self.find_function(function_key)
@@ -558,6 +571,11 @@ class IRProManager:
                 self._source(source_id)
                 record["captured"] = True
                 async with self._lock:
+                    if draft is not None:
+                        if draft.get("records") is not captures or draft["revision"] != self.revision:
+                            guided.invalid()
+                        captures[reference] = record
+                        return {"signal_ref": reference, "learned": True, "needs_test": False}
                     current_emitter, _ = self._find_device(device_id)
                     if current_emitter["sourceId"] != source_id:
                         raise IRProError("invalid_signal", "El dispositivo ha cambiado durante el aprendizaje.")
@@ -609,6 +627,97 @@ class IRProManager:
             raise IRProError("invalid_signal", "La señal no corresponde a esta función.")
         return record
 
+    async def async_setup_status(self, device_id):
+        """Compare planned keys with actual HA registrations. Never send IR."""
+        _, device = self._find_device(device_id)
+        keys = {fn["key"]: fn["type"] for fn in device["functions"]}
+        keys.update({key: "button" for key, row in self._presets.items() if row["device_id"] == device_id})
+        registered = disabled = ready = 0
+        for key, kind in keys.items():
+            entity_id = self.registry.async_get_entity_id(kind, DOMAIN, key)
+            row = self.registry.async_get(entity_id) if entity_id else None
+            if (not row or row.platform != DOMAIN or row.config_entry_id != self.entry.entry_id
+                    or row.unique_id != key):
+                continue
+            registered += 1
+            if row.disabled_by:
+                disabled += 1
+                continue
+            state = self.hass.states.get(entity_id)
+            if state is not None and state.state != "unavailable" and self.function_available(key):
+                ready += 1
+        return dict(total=len(keys), registered=registered, disabled=disabled, ready=ready)
+
+    async def async_setup_remote(self, draft, msg):
+        """Plan or atomically add one device, never reconfigure a saved device."""
+        async with self._lock:
+            if self._closing:
+                raise IRProError("source_unavailable", "IR Pro se está recargando.")
+            if type(msg.get("expected_revision")) is not int or msg["expected_revision"] != self.revision:
+                raise IRProError("revision_conflict", "La configuración ha cambiado en otra ventana. Recarga antes de guardar.")
+            device_id = msg["device_id"]
+            try:
+                UUID(device_id)
+            except (TypeError, ValueError, AttributeError):
+                guided.invalid()
+            if any(d["id"] == device_id for e in self.model["emitters"] for d in e["devices"]):
+                guided.invalid()
+            if msg["operation"] == "plan":
+                name, icon = msg.get("name"), msg.get("icon")
+                if not isinstance(name, str) or not 1 <= len(name.strip()) <= 70 or icon not in ("air-vent", "wind"):
+                    guided.invalid()
+                config, plan = setup_guide.plan_for(msg.get("config"))
+                emitter = next((e for e in self.model["emitters"] if e["id"] == msg.get("emitter_id")), None)
+                if not emitter:
+                    guided.invalid()
+                self._source(emitter["sourceId"])
+                draft.clear()
+                draft.update(id=device_id, name=name.strip(), icon=icon, emitter=emitter["id"],
+                             source=emitter["sourceId"], config=config, plan=plan, revision=self.revision,
+                             records={}, expires=time.monotonic() + 3600)
+                return {"plan": plan}
+            if (not draft or draft["id"] != device_id or draft["revision"] != self.revision
+                    or time.monotonic() >= draft["expires"] or msg["operation"] not in ("review", "apply")):
+                guided.invalid()
+            refs = msg.get("refs")
+            if (not isinstance(refs, list) or len(refs) != len(draft["plan"])
+                    or not all(isinstance(r, str) and r in draft["records"] for r in refs)
+                    or len(refs) != len(set(refs))):
+                guided.invalid()
+            source, _ = self._source(draft["source"])
+            language = normalize_language(msg.get("language"))
+            captured = [draft["records"][ref] for ref in refs]
+            profile, extras = await setup_guide.inspect(self.hass, source, draft["config"], draft["plan"], refs, captured)
+            if not draft or self._closing:
+                guided.invalid()
+            self._refresh_entity_ids()
+            model = deepcopy(self.model)
+            emitter = next(e for e in model["emitters"] if e["id"] == draft["emitter"])
+            target = setup_guide.make_device(draft, emitter, profile, extras, language)
+            emitter["devices"].append(target)
+            records = dict(self.signals)
+            records.update((ref, draft["records"][ref]) for ref in target["studio"]["guide"]["refs"])
+            for fn in target["functions"]:
+                for ref in fn["signal_refs"].values():
+                    records[ref] = dict(draft["records"][ref], function_key=fn["key"])
+            # Only a server-built device can pass through the loading path.
+            candidate, notices = validate_model(model, self.model, set(), records,
+                                                 set(self.registry.entities), loading=True)
+            device = next(d for e in candidate["emitters"] for d in e["devices"] if d["id"] == device_id)
+            emitter["devices"][-1] = device
+            if msg["operation"] == "review":
+                draft["review"] = (tuple(refs), profile, extras, language)
+                return setup_guide.preview(emitter, device, language, extras, profile["blocked"])
+            if (draft.get("review") != (tuple(refs), profile, extras, language)
+                    or msg.get("protocol") != profile["protocol"]):
+                raise IRProError("invalid_signal", "No se ha capturado una señal válida. Vuelve a aprenderla.")
+            revision = self.revision + 1
+            await self._write(model, records, revision)
+            self.model, self.signals, self.revision = model, records, revision
+            draft.clear()
+            await self.async_sync_entities()
+            return self.envelope(notices)
+
     async def async_guided(self, device_id, expected_revision, operation, config=None, refs=None,
                            protocol=None, language="en"):
         """Plan, inspect, then explicitly commit. None of these operations transmits IR."""
@@ -633,6 +742,8 @@ class IRProManager:
                 self.model, self.revision = model, self.revision + 1
                 await self.async_sync_entities()
                 return self.envelope()
+            if ("calibration" in studio.get("guide", {}) and operation not in ("disable", "enable")):
+                guided.invalid()
             if operation in ("disable", "enable"):
                 profile = deepcopy(studio.get("guide"))
                 if not profile:

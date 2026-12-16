@@ -28,7 +28,7 @@ IR Pro permite definir qué hace realmente cada orden:
 
 Por ejemplo, puedes vincular modo, temperatura, ventilador y encendido a los **Ajustes del mando**, dejando oscilación y luz como **Acciones independientes**. La oscilación usa entonces su propia orden y queda fuera del nombre y la búsqueda del estado combinado. No necesitas multiplicar las grabaciones completas por cada posición de oscilación.
 
-**Aprendizaje guiado** analiza las señales. Si reconoce el protocolo LG2 compatible, IR Pro puede generar combinaciones nuevas. Con otros mandos puedes conservar las capturas exactas y aprender las que necesites.
+**Aprendizaje guiado** analiza las señales. Si reconoce una de las variantes compatibles, IR Pro puede generar combinaciones nuevas. Con otros mandos puedes conservar las capturas exactas y aprender las que necesites.
 
 ## Un mando editable para cada uso
 
@@ -44,7 +44,20 @@ Por ejemplo, puedes vincular modo, temperatura, ventilador y encendido a los **A
 
 La interfaz sigue el idioma del usuario de Home Assistant. Está disponible en **español e inglés**, con inglés como alternativa para los idiomas aún no traducidos. Los números se adaptan al idioma. Tus nombres, etiquetas e identificadores de entidad no se traducen ni se renombran automáticamente.
 
-### Aprendizaje guiado del aire acondicionado
+### Configurar un aire acondicionado nuevo
+
+En **Añadir dispositivo**, elige cualquiera de los dos iconos de aire acondicionado y marca **Configurar con el mando original**. Si prefieres empezar con la plantilla habitual, deja la casilla desmarcada. Los mandos que ya utilizas conservan sus perfiles y sus identificadores.
+
+1. Indica los modos, los límites, las velocidades y las posiciones reales. Para empezar, selecciona Frío o Calor. Desactiva los temporizadores y las funciones especiales del mando original.
+2. Apunta al receptor solo al hacer la última pulsación de cada paso. Usa **Paso anterior** para repetir una captura.
+3. Revisa las combinaciones y las acciones independientes. Cada posición se incluye en el estado si el mando la envía junto con el resto de ajustes. Las teclas adicionales que no se hayan podido aislar quedan pendientes. Puedes editar o quitar cualquier tecla después.
+4. Pulsa **Crear mando**. IR Pro comprueba cuántas entidades se han registrado y cuántas están disponibles para automatizaciones. La comprobación también se hace al duplicar un mando guiado. Si falta alguna, espera a que termine el registro y pulsa **Volver a comprobar**.
+
+<img src="images/setup-review-es.png" alt="Vista previa de un ejemplo de mando Gree con 245 estados y oscilación integrada" width="320">
+
+El ejemplo utiliza señales sintéticas. La [tabla de protocolos y límites](protocols.md) recoge variantes de LG, Gree, Midea, Haier, AUX/Electra, Daikin, Mitsubishi Electric, TCL, Panasonic y Samsung. Cada marca puede utilizar varios protocolos. Si las señales no coinciden, revisa el resultado parcial antes de guardarlo. La guía no genera combinaciones para protocolos desconocidos. Comprueba la respuesta física del equipo antes de usarlo en automatizaciones.
+
+### Aprendizaje guiado de un mando LG existente
 
 En **Estado actual**, abre **Aprendizaje guiado**. Configura encendido, modo, temperatura y ventilador como ajustes del mando. Para la prueba LG2 usa oscilación independiente. No hace falta escribir la marca.
 
@@ -60,11 +73,11 @@ La detección consulta en local los [códigos aprendidos por Broadlink](https://
 
 ### Automatizar una combinación
 
-Con un perfil LG2 activo y verificado, abre **Estados y entidades** debajo de **Estado actual**. Busca por modo, temperatura, ventilador o identificador. Copia la entidad y usa la acción **Botón → Pulsar** (`button.press`) en una automatización de Home Assistant. Pulsar sobre el nombre de una fila solo previsualiza los ajustes. La lista se abre bajo demanda y muestra diez resultados por página. Las acciones de aprendizaje del estado actual quedan a la vista.
+Con un perfil compatible activo y verificado, abre **Estados y entidades** debajo de **Estado actual**. Busca por modo, temperatura, ventilador o identificador. Copia la entidad y usa la acción **Botón → Pulsar** (`button.press`) en una automatización de Home Assistant. Pulsar sobre el nombre de una fila solo previsualiza los ajustes. La lista se abre bajo demanda y muestra diez resultados por página. Las acciones de aprendizaje del estado actual quedan a la vista.
 
 <img src="images/state-entities-es.png" alt="Seis opciones de calor a 26 °C con sus entidades de Home Assistant, el buscador y el icono para copiar" width="720">
 
-Cada botón generado envía una orden de encendido con todos los ajustes, incluso si la pantalla ya indica Encendido. Por ejemplo, pide Calor a 26 °C con ventilador 3. Pasados 30 minutos, comprueba de nuevo el sensor de temperatura ambiente y pide 28 °C solo si la habitación sigue fría. Usa **Apagado** para detener el equipo. Deshumidificar y Ventilación funcionan sin temperatura objetivo. Oscilación y Luz siguen siendo independientes.
+Cada botón generado envía una orden de encendido con todos los ajustes, incluso si la pantalla ya indica Encendido. Por ejemplo, pide Calor a 26 °C con ventilador 3. Pasados 30 minutos, comprueba de nuevo el sensor de temperatura ambiente y pide 28 °C solo si la habitación sigue fría. Usa **Apagado** para detener el equipo. Deshumidificar y Ventilación funcionan sin temperatura objetivo. En LG2, la oscilación y la luz se controlan por separado.
 
 **Aprendido** identifica tus grabaciones. Conservan sus entidades y señales. Si ya hay una grabación de encendido para la misma combinación, se aprovecha ese botón. **Generado** identifica los botones que aporta el perfil sin grabarlos uno a uno. Con tres modos de 16 a 30 °C, dos sin temperatura y seis opciones de ventilador tendrás 282 combinaciones de encendido y un apagado. El aprendizaje guiado comprueba una muestra. Prueba en tu equipo los modos y velocidades que vayas a automatizar.
 
@@ -135,7 +148,7 @@ La configuración se almacena en Home Assistant, no en el almacenamiento del nav
 
 - **Broadlink:** actualmente se aprende y transmite mediante sus entidades `remote`. Otros adaptadores IR aún no están admitidos.
 - **Estado estimado:** el envío IR habitual no confirma la recepción. La pantalla refleja los ajustes estimados de IR Pro, no una medición del aparato. Usar el mando original fuera de una sesión de aprendizaje no sincroniza IR Pro automáticamente. Esta limitación también existe en el [control de climatización IR sin un receptor compatible](https://esphome.io/components/climate/climate_ir/).
-- Las combinaciones generadas requieren un perfil LG2 de 28 bits verificado. Al desactivar el perfil o reducir los límites, los botones generados afectados dejan de estar disponibles. Sus identificadores se reservan para cuando vuelvan a estar activos mientras el mando conserve el perfil.
+- Las combinaciones generadas requieren un perfil verificado y compatible. Al desactivar el perfil o reducir los límites, los botones generados afectados dejan de estar disponibles. Sus identificadores se reservan para cuando vuelvan a estar activos mientras el mando conserve el perfil.
 - **Envíos explícitos:** cargar, guardar, duplicar o reiniciar no envía señales por sí solo. Una captura se puede guardar al recibirla. IR Pro comprueba el comando almacenado en Broadlink con cero repeticiones, sin emitir IR; la prueba física sigue siendo opcional.
 - **Sensores de ambiente:** temperatura y humedad se detectan en el dispositivo de Home Assistant del emisor. No dependen de nombres de entidad fijados a mano ni seleccionan cualquier termómetro de la habitación. Solo aparecen las lecturas disponibles.
 - Abre **⋮ → Duplicar dispositivo**, elige el emisor y escribe el nombre del nuevo mando. La copia incluye el diseño, los ajustes, las señales aprendidas, las acciones independientes y el perfil guiado con todas sus combinaciones compatibles. Cada entidad nueva usa el emisor y el nombre de destino. Las automatizaciones del original siguen apuntando al original. Si falta alguna grabación necesaria, IR Pro detiene la copia antes de crear el mando.

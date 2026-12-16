@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0
+
+- Add optional guided setup for new air conditioners. Match specific packet formats across ten AC families, review an editable remote and keep unconfirmed controls pending.
+- Include combined swing positions in automation buttons. Keep separate swing and auxiliary commands independent. Reuse complete profiles when duplicating between rooms.
+- Check actual Home Assistant entity registrations and availability after setup and duplication. Existing remotes, learned signals and automation IDs are preserved.
+- Additional protocol variants have been tested with synthetic signals. Test your own unit before relying on automations. See the [compatibility table](https://github.com/K320X/ir-pro/blob/v1.3.0/docs/protocols.md).
+
 ## 1.2.2
 
 - Prevent Home Assistant event queue overload at startup and when registering a large set of state buttons. Group related updates and only report changed entity values.

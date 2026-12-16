@@ -6,7 +6,7 @@ import re
 from uuid import uuid4
 
 from .errors import IRProError
-from . import protocol_lg as lg
+from . import ac_profiles, ac_protocols, protocol_lg as lg
 
 CLIMATE = ["power", "mode", "temperature", "fan"]
 
@@ -31,6 +31,13 @@ def options(data):
     if config["toggle"] and (config["positions"] or not (config["continuous"] and config["stop"])):
         invalid()
     config["limits"] = validate_limits(data.get("limits"))
+    if "modes" in data:
+        modes = data["modes"]
+        if (not isinstance(modes, list) or not 1 <= len(modes) <= len(lg.MODES)
+                or not all(isinstance(m, str) and m in lg.MODES for m in modes)
+                or config["mode"] not in modes or len(set(modes)) != len(modes)):
+            invalid()
+        config["modes"] = list(modes)
     return config
 
 
@@ -125,11 +132,13 @@ async def async_codes(hass, source, records):
     return await hass.async_add_executor_job(read_codes, path, records)
 
 
-async def analyze(hass, source, config, fields, records):
+async def analyze(hass, source, config, fields, records, *, codes=None):
     """Validate all climate samples. Independent louvres use their own recordings."""
     plan = build_plan(config, fields)
     result = {"protocol": "manual", "mismatch": [], "total": len(plan)}
-    words = [lg.decode(code) for code in await async_codes(hass, source, records)]
+    if codes is None:
+        codes = await async_codes(hass, source, records)
+    words = [lg.decode(code) for code in codes]
     compatible = (fields == CLIMATE and config["mode"] in ("cool", "heat")
                   and config["limits"][config["mode"]]["step"] == 1
                   and config["count"] in lg.FAN_CODES)
@@ -180,15 +189,23 @@ def restore_profile(profile):
     config = options(profile.get("config"))
     fields = profile.get("fields")
     refs = profile.get("refs")
-    if (profile.get("protocol") not in ("manual", "lg2") or type(profile.get("enabled")) is not bool
-            or not isinstance(refs, list) or len(refs) != len(build_plan(config, fields))
+    exact_only = profile.get("protocol") == "manual" and "modes" in config and refs == []
+    plan = build_plan(config, fields)
+    if (profile.get("protocol") not in ("manual", "lg2", *ac_protocols.VARIANTS) or type(profile.get("enabled")) is not bool
+            or not isinstance(refs, list) or not exact_only and len(refs) != len(plan)
             or not all(isinstance(ref, str) and re.fullmatch(r"[0-9a-f]{32}", ref) for ref in refs)
             or len(set(refs)) != len(refs)):
         invalid()
     blocked = profile.get("blocked", [])
     if not isinstance(blocked, list) or not all(type(i) is int and 1 <= i <= len(refs) for i in blocked):
         invalid()
-    return {**make_profile(config, fields, refs, profile), "enabled": profile["enabled"]}
+    clean = {**make_profile(config, fields, refs, profile), "enabled": profile["enabled"]}
+    if clean["protocol"] in ac_protocols.VARIANTS:
+        clean["calibration"] = profile.get("calibration")
+        if (fields != CLIMATE + (["swing"] if ac_profiles.swings(config) and not config["toggle"] else [])
+                or not ac_profiles.valid_profile(clean)):
+            invalid()
+    return clean
 
 
 def groups(studio):
@@ -245,6 +262,11 @@ def active(studio, fields):
     if not profile or not profile["enabled"] or profile["fields"] != fields:
         return False
     config = profile["config"]
+    if "calibration" in profile:
+        if any((f["swingPositionCount"], f["swingAuto"], f["swingOff"]) !=
+               (config["positions"], config["continuous"], config["stop"])
+               for f in groups(studio) if f["group"] == "swing"):
+            return False
     return all((f["fanSpeedCount"], f["fanAuto"]) == (config["count"], config["automatic"])
                for f in groups(studio) if f["group"] == "fan")
 
@@ -256,11 +278,19 @@ def resolve(profile, state, action, limits):
     if state["power"] != (action != "off"):
         invalid()
     config = profile["config"]
+    if state["power"] and state["mode"] not in config.get("modes", lg.MODES):
+        return None
+    if "calibration" in profile:
+        return ac_profiles.resolve(profile, state, action, limits)
     if state["power"]:
         rule = limits[state["mode"]]
         target = state["temperature"]
         if rule["step"] and (not rule["low"] <= target <= rule["high"] or (target - rule["low"]) % rule["step"]):
             return None
+    # New partial setups store each usable sample as a normal editable state.
+    # This ensures deleting or relearning a button immediately affects playback.
+    if profile["protocol"] == "manual" and not profile["refs"]:
+        return None
     plan = build_plan(config, profile["fields"])
     for i, (sample, ref) in enumerate(zip(plan, profile["refs"], strict=True), 1):
         if i in profile["blocked"] or sample["action"] != action or "power" not in sample["state"]:

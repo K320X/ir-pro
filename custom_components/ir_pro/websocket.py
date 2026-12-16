@@ -14,6 +14,13 @@ from .manager import LearnSession
 _LOGGER = logging.getLogger(__name__)
 
 
+class _SetupDraft(dict):
+    """The subscription callback owns and expires the in-memory draft."""
+
+    def __call__(self):
+        self.clear()
+
+
 async def _run(hass, connection, msg, operation, *, admin=True) -> None:
     # The panel sends its user's HA language. Older clients and unsupported
     # languages use English, as with the native integration translations.
@@ -89,12 +96,18 @@ async def ws_save(hass, connection, msg):
     "type": "ir_pro/learn", probatio.Optional("language"): str, probatio.Required("source_id"): str,
     probatio.Required("device_id"): str, probatio.Required("function_key"): str,
     probatio.Required("signal"): probatio.In(["press", "on", "off"]),
-    probatio.Optional("capture_id"): str,
+    probatio.Optional("capture_id"): str, probatio.Optional("setup"): bool,
 })
 @websocket_api.async_response
 async def ws_learn(hass, connection, msg):
     async def learn(manager):
         args = msg["source_id"], msg["device_id"], msg["function_key"], msg["signal"]
+        draft = {}
+        if msg.get("setup"):
+            cleanup = connection.subscriptions.get((DOMAIN, "setup"))
+            if not cleanup or "capture_id" not in msg:
+                raise IRProError("invalid_model", "El estado del mando no es válido.")
+            draft = {"draft": cleanup}
         if "capture_id" not in msg:  # Older panels
             return await manager.async_learn(*args)
         key = (DOMAIN, "learn", msg["capture_id"])
@@ -104,7 +117,7 @@ async def ws_learn(hass, connection, msg):
         # HA also invokes this callback if the client disconnects.
         connection.subscriptions[key] = session.cancel
         try:
-            return await manager.async_learn(*args, session=session)
+            return await manager.async_learn(*args, session=session, **draft)
         finally:
             connection.subscriptions.pop(key, None)
 
@@ -189,6 +202,37 @@ async def ws_delete_saved_states(hass, connection, msg):
     await _run(hass, connection, msg, lambda m: m.async_delete_saved_states(msg["device_id"], msg["expected_revision"]))
 
 
+@websocket_api.websocket_command({
+    "type": "ir_pro/setup", probatio.Optional("language"): str,
+    probatio.Required("device_id"): str, probatio.Required("expected_revision"): int,
+    probatio.Required("operation"): probatio.In(("plan", "review", "apply", "cancel", "status")),
+    probatio.Optional("name"): str, probatio.Optional("icon"): str, probatio.Optional("emitter_id"): str,
+    probatio.Optional("config"): dict, probatio.Optional("refs"): list, probatio.Optional("protocol"): str,
+})
+@websocket_api.async_response
+async def ws_setup(hass, connection, msg):
+    async def setup(manager):
+        if msg["operation"] == "status":
+            return await manager.async_setup_status(msg["device_id"])
+        # One bounded, private draft per authenticated WebSocket. HA invokes
+        # the same cleanup when the client closes or disconnects.
+        key = (DOMAIN, "setup")
+        cleanup = connection.subscriptions.get(key)
+        draft = cleanup if cleanup is not None else _SetupDraft()
+        if msg["operation"] == "cancel":
+            if draft.get("id") == msg["device_id"]:
+                connection.subscriptions.pop(key)()
+            return {"cancelled": True}
+        result = await manager.async_setup_remote(draft, msg)
+        if msg["operation"] == "plan":
+            connection.subscriptions[key] = draft
+        if msg["operation"] == "apply":
+            connection.subscriptions.pop(key, None)
+        return result
+
+    await _run(hass, connection, msg, setup)
+
+
 def async_register(hass) -> None:
-    for command in (ws_get, ws_state_entities, ws_subscribe, ws_duplicate, ws_save, ws_learn, ws_cancel_learn, ws_test_signal, ws_confirm_signal, ws_press, ws_send_state, ws_guided, ws_delete_saved_states):
+    for command in (ws_get, ws_setup, ws_state_entities, ws_subscribe, ws_duplicate, ws_save, ws_learn, ws_cancel_learn, ws_test_signal, ws_confirm_signal, ws_press, ws_send_state, ws_guided, ws_delete_saved_states):
         websocket_api.async_register_command(hass, command)

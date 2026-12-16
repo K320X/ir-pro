@@ -1,0 +1,260 @@
+"""Protocol and Home Assistant boundary tests for new AC setup. Synthetic IR only."""
+
+from copy import deepcopy
+from types import SimpleNamespace
+import unittest
+from uuid import uuid4
+
+from tests import test_guided as old
+from tests.ha_fakes import FakeHass, fake_ha_modules
+from tests.helpers import DEVICE, EMITTER, SOURCE, backend_module, model_fixture
+
+ac = backend_module("ac_protocols")
+profiles = backend_module("ac_profiles")
+packets = backend_module("ac_packets")
+setup = backend_module("setup_guide")
+presets = backend_module("presets")
+lg = old.lg
+guide = old.guide
+
+
+# Templates are synthetic. Power is explicitly set in each variant's layout.
+SEEDS = {
+    "gree64": "1908605000230000", "haier72": "a581200100c0200000",
+    "midea48": "a18847ffff00", "electra104": "c3870000600020000020000000",
+    "mitsubishi136": "23cb262100408132000000000000000000",
+    "mitsubishi144": "23cb26010020180836410000000000000000",
+    "tcl112": "23cb260100240307020000008000",
+    "panasonic216": "0220e004000000060220e004003130803f00000660000081000600",
+    "samsung": "02920f000000f001d20f0000000001e2fe718015f0",
+    "daikin280": "11da2700c500000011da27004200000011da2700003930003000000000000000000000",
+}
+POWER = {"gree64": (0, 8), "haier72": (1, 15), "midea48": (1, 128),
+         "electra104": (9, 32), "mitsubishi136": (5, 64), "mitsubishi144": (5, 32),
+         "tcl112": (5, 4), "panasonic216": (13, 1), "samsung": (6, 48), "daikin280": (21, 1)}
+
+
+def samples(key, config):
+    _, plan = setup.plan_for(config)
+    result = []
+    seed = bytes.fromhex(SEEDS[key])
+    for step in plan:
+        action, state = step["action"], step["state"]
+        wire = ac.wire_for(key, action)
+        template = seed if key != "samsung" or action in ("on", "off") else seed[:7] + seed[14:]
+        if action == "off":
+            frame = bytearray(template)
+            index, mask = POWER[key]
+            frame[index] &= ~mask
+            if key == "samsung":
+                frame[-1] &= ~48
+            frame = ac._finish(key, frame)
+        else:
+            vane = ac.vane(key, seed)
+            if action == "swing":
+                vane = {"auto": 65, "off": 0, "position_1": 2, "position_2": 3}[state["swing"]]
+            frame = profiles._patch(key, config, template, action, state, vane)
+        result.append(wire.encode(frame))
+    return result
+
+
+class ProtocolTests(unittest.TestCase):
+    def test_all_supported_layouts_roundtrip_every_exposed_preset(self):
+        self.assertEqual(set(SEEDS), set(ac.VARIANTS))
+        for key, variant in ac.VARIANTS.items():
+            with self.subTest(key=key):
+                config, plan = setup.plan_for(old.options(positions=0, stop=False, continuous=False,
+                                                         count=len(variant.speeds), automatic=variant.automatic is not None))
+                codes = samples(key, config)
+                frames = [ac.identify(code) for code in codes]
+                result = profiles.calibrate(config, plan, frames)
+                self.assertIsNotNone(result, (key, frames))
+                profile = guide.restore_profile({**result, "enabled": True, "fields": guide.CLIMATE, "config": config,
+                                                 "refs": [uuid4().hex for _ in codes]})
+                seen = set()
+                for state in profiles.targets(dict(guide=profile, limits=config["limits"])):
+                    settings = {"temperature": 22, "swing": "off", **state}
+                    if not state["power"]:
+                        self.assertEqual(guide.resolve(profile, settings, "off", config["limits"]), {"ref": profile["refs"][-1]})
+                        continue
+                    command = guide.resolve(profile, settings, "on", config["limits"])["command"]
+                    self.assertNotIn(command, seen)
+                    seen.add(command)
+                    detected, frame = ac.identify(command[4:])
+                    self.assertEqual(detected, key)
+                    self.assertTrue(ac.power(key, frame))
+                self.assertGreater(len(seen), 80)
+                self.assertIsNone(profiles.calibrate(config, plan, [*frames[:-1], frames[0]]))
+                self.assertIsNone(profiles.calibrate(config, plan, [frames[0], frames[2], *frames[2:]]))
+                raw = packets.read_pulses(codes[0])
+                for changed in (raw[:-2], raw + raw[1:], [1] + raw[1:]):
+                    self.assertIsNone(ac.identify(packets.write_pulses(changed)))
+                broken = bytearray(frames[0][1])
+                broken[-1] ^= 128
+                self.assertIsNone(ac.identify(variant.wire.encode(bytes(broken))))
+
+    def test_independent_expected_gree_vector_and_rejected_options(self):
+        frame = bytes.fromhex("190a6050022300f0")
+        self.assertTrue(ac.valid("gree64", frame))
+        self.assertEqual(ac.encode_state("gree64", frame, "on", "cool", 26, 1, 2), frame)
+        self.assertFalse(ac.valid("gree64", ac._finish("gree64", bytes.fromhex("190a6058022300f0"))))
+        self.assertIsNone(ac.identify("not IR"))
+        with self.assertRaises(old.error):
+            setup.plan_for(dict(old.options(), modes=["heat"]))
+        with self.assertRaises(old.error):
+            setup.plan_for(dict(old.options(), extras=["light", "light"]))
+
+
+class SetupTests(unittest.IsolatedAsyncioTestCase):
+    @classmethod
+    def setUpClass(cls):
+        with fake_ha_modules():
+            cls.manager_class = backend_module("manager").IRProManager
+
+    async def asyncSetUp(self):
+        self.hass = FakeHass()
+        self.hass.config = SimpleNamespace(language="es")
+        self.manager = self.manager_class(self.hass, SimpleNamespace(entry_id="entry"))
+        await self.manager.async_save_model(model_fixture(), 0)
+        self.initial = deepcopy(self.manager.model["emitters"][0]["devices"][0])
+        self.draft = {}
+        self.device = str(uuid4())
+        self.base = dict(device_id=self.device, emitter_id=EMITTER, expected_revision=1,
+                         name="Split nuevo", icon="air-vent", language="es")
+        self.refs = []
+
+    async def run_step(self, op, **kwargs):
+        return await self.manager.async_setup_remote(self.draft, {**self.base, "operation": op, **kwargs})
+
+    async def collect(self, config, codes):
+        response = await self.run_step("plan", config=config)
+        self.assertEqual(len(response["plan"]), len(codes))
+        for code in codes:
+            result = await self.manager.async_learn(SOURCE, self.device, str(uuid4()), "press", draft=self.draft)
+            ref = result["signal_ref"]
+            self.refs.append(ref)
+            self.draft["records"][ref]["command"] = "b64:" + code
+        self.assertFalse(self.manager.signals)
+        self.assertEqual(len(self.hass.saved), 1)
+        self.assertTrue(all(call[1] == "learn_command" or call[2].get("num_repeats") == 0
+                            for call in self.hass.services.calls))
+        return await self.run_step("review", refs=self.refs)
+
+    async def apply(self, key):
+        response = await self.run_step("apply", refs=self.refs, protocol=key)
+        self.assertFalse(self.draft)
+        devices = response["model"]["emitters"][0]["devices"]
+        self.assertEqual(devices[0], self.initial)
+        profile = devices[-1]["studio"]["guide"]
+        self.assertNotIn("calibration", profile)
+        self.assertNotIn("refs", profile)
+        self.assertNotIn("b64:", str(response))
+        return devices[-1]
+
+    async def register(self):
+        def register(batch):
+            old.GuidedTests.register_buttons(self, batch)
+            for button in batch:
+                self.hass.states.values[button.entity_id] = SimpleNamespace(state="unknown")
+        await self.manager.async_register_platform("button", register, old.GuidedTests.make_button)
+
+    async def test_lg_swing_independent_preview_status_and_unavailable(self):
+        config = dict(old.options(), extras=["light", "timer"])
+        review = await self.collect(config, [lg.encode(x) for x in (*old.WORDS, 0x88C00A6, 0x88C00A6,
+                                                                   old.WORDS[0], old.WORDS[0])])
+        self.assertEqual(review["states"], 283)
+        self.assertEqual(review["independent"], 10)
+        self.assertEqual(review["pending"], ["timer"])
+        result = await self.apply("lg2")
+        self.assertEqual(len(result["functions"]), 10)
+        self.assertEqual((await self.manager.async_setup_status(self.device))["registered"], 0)
+        await self.register()
+        self.assertEqual(await self.manager.async_setup_status(self.device),
+                         dict(total=293, registered=293, ready=292, disabled=0))
+        entity = result["functions"][0]["entity"]
+        self.hass.er.entities[entity].disabled_by = "user"
+        self.assertEqual((await self.manager.async_setup_status(self.device))["disabled"], 1)
+        self.assertEqual((await self.manager.async_setup_status(self.device))["ready"], 291)
+
+    async def test_combined_swing_all_buttons_stable_reload_duplicate_and_press(self):
+        config = dict(old.options(count=3, positions=2), modes=["cool", "dry"])
+        review = await self.collect(config, samples("gree64", config))
+        self.assertEqual(review["protocol"], "gree64")
+        self.assertEqual(review["states"], (15 * 4 + 1) * 4 + 1)
+        self.assertEqual(review["independent"], 0)
+        await self.register()
+        device = await self.apply("gree64")
+        self.assertEqual(device["functions"], [])
+        rows = (await self.manager.async_state_entities(self.device))["rows"]
+        self.assertEqual(len(rows), review["states"])
+        self.assertEqual(len(set(row["entity"] for row in rows)), len(rows))
+        self.assertEqual(len({row["id"] for row in rows}), len(rows))
+        for row in rows:
+            self.assertTrue(row["entity"].startswith("button.ir_salon_split_nuevo_"))
+        await self.manager.async_press(rows[-1]["id"])
+        _, frame = ac.identify(self.hass.services.calls[-1][2]["command"][4:])
+        self.assertEqual(ac.vane("gree64", frame), 0)
+        clone = self.manager_class(self.hass, self.manager.entry)
+        await clone.async_load()
+        await clone.async_sync_entities()
+        self.assertEqual((await clone.async_state_entities(self.device))["rows"], rows)
+        destination = await old.GuidedTests.add_emitter(self)
+        await self.manager.async_duplicate(self.device, destination["id"], "Otra habitación", self.manager.revision)
+        second = self.manager.model["emitters"][1]["devices"][0]
+        duplicate = (await self.manager.async_state_entities(second["id"]))["rows"]
+        self.assertEqual([r["settings"] for r in duplicate], [r["settings"] for r in rows])
+        self.assertTrue(all("ir_atico_otra_habitacion" in r["entity"] for r in duplicate))
+        self.assertEqual(len(duplicate), (await self.manager.async_setup_status(second["id"]))["ready"])
+        await self.manager.async_press(duplicate[-1]["id"])
+        first, copied = [call[2] for call in self.hass.services.calls[-2:]]
+        self.assertEqual(first["command"], copied["command"])
+        self.assertNotEqual(first["entity_id"], copied["entity_id"])
+        self.assertFalse(set(row["id"] for row in rows) & {r["id"] for r in duplicate})
+
+    async def test_no_swing_and_nonmatching_unknown(self):
+        config = old.options(count=3, positions=0, continuous=False, stop=False)
+        review = await self.collect(config, [packets.write_pulses([400] * (151 + i*2)) for i in range(7)])
+        self.assertEqual(review["protocol"], "manual")
+        self.assertEqual(review["states"], 7)
+        self.assertEqual((await self.apply("manual"))["studio"]["guide"]["generatedCount"], 0)
+
+    async def test_single_swing_toggle_never_creates_two_absolute_actions(self):
+        config = old.options(count=5, positions=0, toggle=True)
+        words = [*old.WORDS[:6], 0x8810001, 0x8810001, old.WORDS[-1]]
+        review = await self.collect(config, [lg.encode(x) for x in words])
+        self.assertEqual(review["states"], 283)
+        self.assertEqual(review["independent"], 1)
+        device = await self.apply("lg2")
+        self.assertEqual(device["functions"][0]["state_effect"], {"swing_toggle": True})
+
+    async def test_unknown_does_not_guess_bad_captures_or_preserve_deleted_states(self):
+        config = old.options(count=3, positions=0, continuous=False, stop=False)
+        codes = samples("gree64", config)
+        codes[1], codes[2] = codes[2], codes[1]
+        review = await self.collect(config, codes)
+        self.assertEqual(review["protocol"], "manual")
+        self.assertEqual(review["states"], 0)
+        self.assertEqual(len(review["blocked"]), len(codes))
+        await self.apply("manual")
+        self.assertFalse(self.manager.signals)
+        self.assertEqual((await self.manager.async_setup_status(self.device))["total"], 0)
+
+    async def test_forgery_cancel_conflict_and_atomic_failure(self):
+        config = old.options(count=3, positions=0, continuous=False, stop=False)
+        with self.assertRaises(old.error):
+            await self.run_step("plan", config=config, device_id=DEVICE)
+        await self.collect(config, samples("gree64", config))
+        for refs in (self.refs[::-1], self.refs[:-1], self.refs[:-1]+[self.refs[0]], self.refs[:-1]+["bogus"]):
+            with self.assertRaises(old.error):
+                await self.run_step("apply", refs=refs, protocol="gree64")
+        self.hass.fail_save = True
+        with self.assertRaises(old.error):
+            await self.run_step("apply", refs=self.refs, protocol="gree64")
+        self.assertEqual(len(self.hass.saved), 1)
+        self.assertFalse(self.manager.signals)
+        self.manager.revision += 1
+        with self.assertRaises(old.error):
+            await self.run_step("apply", refs=self.refs, protocol="gree64")
+        self.draft.clear()
+        with self.assertRaises(old.error):
+            await self.manager.async_learn(SOURCE, self.device, str(uuid4()), "press", draft=self.draft)

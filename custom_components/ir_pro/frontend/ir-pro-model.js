@@ -14,6 +14,8 @@ export function actionStateField(action) {
 }
 export function controlledStateFields(device,state=device.state) {
   const independent=new Set();
+  const c=device.guide?.config;
+  if(c?.modes&&!c.positions&&!c.continuous&&!c.stop&&!device.rows.some(row=>row.cells?.some(b=>b?.group==='swing')))independent.add('swing');
   const visit=node=>{
     if(!node)return;
     if(node.sendMode==='independent'){

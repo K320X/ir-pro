@@ -192,6 +192,11 @@ def validate_controlled_fields(value: Any) -> list[str]:
 def active_controlled_fields(studio: dict, power: bool) -> list[str]:
     """Independent visible controls exclude fields, without changing siblings."""
     independent = set()
+    config = studio.get("guide", {}).get("config", {})
+    if ("modes" in config and not (config["positions"] or config["continuous"] or config["stop"])
+            and not any(node and node.get("group") == "swing"
+                        for row in studio["rows"] for node in row.get("cells", []))):
+        independent.add("swing")
     action_fields = {"power_on": "power", "power_off": "power", "temp_up": "temperature", "temp_down": "temperature",
                      "set_mode": "mode", "set_fan": "fan", "set_swing": "swing", "swing": "swing"}
 
