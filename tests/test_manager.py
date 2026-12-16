@@ -460,6 +460,25 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
             await self.manager.async_press(FUNCTION, desired=True)
         self.assertIs(get_function(self.manager.model)["on"], False)
 
+    async def test_completed_native_learning_timeout_allows_retry_without_cooldown(self):
+        previous = await self.prepare_captured_button()
+        original = deepcopy(self.hass.storage)
+
+        async def no_code_received(_domain, service, _data):
+            self.assertEqual(service, "learn_command")
+            raise TimeoutError("No infrared code received")
+
+        self.hass.services.hook = no_code_received
+        with self.assertRaises(self.error) as caught:
+            await self.manager.async_learn(SOURCE, DEVICE, FUNCTION, "press")
+        self.assertEqual(caught.exception.code, "learn_failed")
+        self.assertEqual(self.hass.storage, original)
+        self.hass.services.hook = None
+        result = await self.manager.async_learn(SOURCE, DEVICE, FUNCTION, "press")
+        self.assertTrue(result["learned"])
+        self.assertEqual(get_function(self.manager.model)["signal_refs"]["press"], previous)
+        self.assertEqual(self.calls("send_command"), [])
+
     async def test_learn_timeout_does_not_create_trusted_reference_and_cools_down_source(self):
         await self.save_fixture()
 

@@ -54,7 +54,7 @@ IR Pro lets you set **16–30 °C** in Heat, Cool and Auto. Dry and Fan have no 
 4. Save when the signal arrives. Testing it is optional.
 5. New states appear at the top of the table next to their `button` entities. Copy an entity ID for an automation or script.
 
-Each combination has one active recording. **Relearn signal** replaces it when you save. Cancel after reception to keep the previous signal and entity.
+Each combination has one active recording. During **Relearn signal**, select **Cancel** to stop listening and try again. After reception, **Cancel** discards the new capture. Only **Save signal** replaces the previous recording, keeping the same entity.
 
 <img src="docs/images/state-learning-en.jpg" alt="Learn state dialog with an editable suggested name, the entity to be created and an active listening indicator" width="720">
 

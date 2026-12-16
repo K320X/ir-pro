@@ -5,7 +5,7 @@ import {randomUUID} from 'node:crypto';
 import {setMaxListeners} from 'node:events';
 import vm from 'node:vm';
 import {template} from '../custom_components/ir_pro/frontend/ir-pro-theme.js';
-import {importModel,exportModel,reconcileCanonical,independentStateEffect,linkedActionEffect} from '../custom_components/ir_pro/frontend/ir-pro-model.js';
+import {importModel,exportModel,reconcileCanonical,independentStateEffect,linkedActionEffect,controlledStateFields,recordStateFields,projectState,findSavedState,stateRecordMatches} from '../custom_components/ir_pro/frontend/ir-pro-model.js';
 import {createControlEditor,controlNeedsState} from '../custom_components/ir_pro/frontend/ir-pro-editing.js';
 
 const source=readFileSync(new URL('../custom_components/ir_pro/frontend/ir-pro-controller.js',import.meta.url),'utf8');
@@ -80,7 +80,8 @@ export function controlEditorHarness(language='es'){
   importModel,exportModel,reconcileCanonical,uid:randomUUID,copy:structuredClone,esc:String,glyph:()=>'',CSS:{escape:String},
   modal:$('#modal'),modalBody:$('#modal-body'),modalFoot:$('#modal-foot'),entityModal:$('#entity-modal'),modalAbort:null,
   modalScroll:{lock(){},unlock(){}},captureScrollPosition:()=>()=>{},isAdmin:true,signalBusy:false,disposed:false,saveFailed:false,pendingSaves:0,revision:1,catalog:[],saveQueue:Promise.resolve(true),
-  render(){},toast:message=>messages.push(message),flushDeferredEnvelope(){},queueRequest:action=>action(),
+  operation:0,setTimeout,clearTimeout,clearActionError(){},
+  render(){},toast:message=>messages.push(message),flushDeferredEnvelope(){},
   api:{call:async(action,data)=>{calls.push([action,plain(data)]);assert.equal(action,'save','Editing and confirmation must never learn or emit IR');if(scope.rejectSave)throw scope.rejectSave;const model=structuredClone(data.model);for(const emitter of model.emitters)for(const device of emitter.devices)for(const fn of device.functions)fn.signals=Object.fromEntries(Object.keys(fn.signal_refs||{}).map(key=>[key,true]));return {model,revision:++scope.revision};}}
  };
  scope.emitterFor=id=>scope.model.emitters.find(emitter=>emitter.devices.some(device=>device.id===id));
@@ -88,7 +89,7 @@ export function controlEditorHarness(language='es'){
  const options=source.slice(source.indexOf('  const clamp ='),source.indexOf('  const button ='));
  const constructors=source.slice(source.indexOf('  const button ='),source.indexOf('  function validateDevice'));
  const constants=['entitySlug','entityDomain','selectOptions','actionSelectOptions','field','checkField'].map(constant).join('\n');
- vm.runInContext(options+'\n'+constructors+'\n'+constants+'\n'+['automationButtons','entityTaken','ensureModelEntities','getButton','buttonSymbol','findEmpty','closeModal','openNeutralDialog','showModal','confirmEntityChanges','formError','editButton','persist'].map(extract).join('\n'),scope);
+ vm.runInContext(options+'\n'+constructors+'\n'+constants+'\n'+['automationButtons','entityTaken','ensureModelEntities','getButton','buttonSymbol','findEmpty','closeModal','openNeutralDialog','showModal','confirmEntityChanges','formError','editButton','persist','queueRequest','captureSignal'].map(extract).join('\n'),scope);
  vm.runInContext('globalThis.model={version:1,emitters:[{id:"editor-emitter",sourceId:"source",name:"IR salón",devices:[newRemote("Televisor","tv")]}]};ensureModelEntities();',scope);
  const initial=exportModel(scope.model);for(const fn of initial.emitters[0].devices[0].functions){fn.signal_refs=fn.type==='switch'?{on:'original-on',off:'original-off'}:{press:'original-'+fn.key};fn.signals=Object.fromEntries(Object.keys(fn.signal_refs).map(signal=>[signal,true]));}
  scope.model=importModel(initial);scope.confirmedWire=structuredClone(initial);
@@ -102,6 +103,70 @@ export function controlEditorHarness(language='es'){
 }
 const harness=controlEditorHarness;
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
+
+// Closing the editor while Broadlink waits must not block a second capture,
+// even if the first response arrives after the new one has started.
+{
+ const h=harness(),scope=h.scope,key=h.device().rows[0].cells[1].id;
+ const before=plain(scope.model), attempts=[], cancellations=[];
+ scope.api.call=async(action,data)=>{
+  if(action==='learn')return new Promise((resolve,reject)=>attempts.push({data,resolve,reject}));
+  assert.equal(action,'cancel_learn');cancellations.push(data.capture_id);return {cancelled:true};
+ };
+ h.edit(key);const first=h.control('[data-learn-function]').click();await tick();
+ assert.equal(attempts.length,1);assert.equal(scope.signalBusy,true);
+ await h.button('Cancelar').click();
+ assert.equal(scope.signalBusy,false,'Closing a listening editor releases the panel immediately');
+ assert.ok(attempts[0].data.capture_id);assert.deepEqual(cancellations,[attempts[0].data.capture_id]);
+ h.edit(key);const second=h.control('[data-learn-function]').click();await tick();
+ assert.equal(attempts.length,2);assert.notEqual(attempts[0].data.capture_id,attempts[1].data.capture_id);
+ attempts[0].reject(new Error('late timeout'));await first;await tick();
+ assert.equal(scope.signalBusy,true);assert.equal(h.button('Guardar cambios').disabled,true);
+ attempts[1].resolve({learned:true,signal_ref:'new-reference'});await second;await scope.saveQueue;
+ assert.equal(scope.signalBusy,false);assert.equal(h.button('Guardar cambios').disabled,false);
+ await h.button('Cancelar').click();assert.equal(cancellations.length,1);
+ assert.deepEqual(plain(scope.model),before);assert.deepEqual(h.messages,[]);assert.equal(scope.pendingSaves,0);
+}
+
+// Relearn a saved state, including closing via a native dialog event, skipping
+// a queued attempt, rejecting stale responses and saving only the last capture.
+{
+ const h=harness(),scope=h.scope,requests=[],cancelled=[];
+ Object.assign(scope,{controlledStateFields,recordStateFields,projectState,findSavedState,stateRecordMatches,viewedSavedStateId:null});
+ vm.runInContext(['stateTable','stateCapturePanel','viewSavedState','learnState'].map(extract).join('\n'),scope);
+ vm.runInContext('globalThis.d=newRemote("Split de prueba","air-vent");model.emitters[0].devices=[d];',scope);
+ const saved={id:randomUUID(),name:'Mi estado',entity:'button.example',signal:{kind:'learned',id:'original'},
+  settings:{power:true,mode:'cool',temperature:22,fan:'medium'},controlled_fields:['power','mode','temperature','fan']};
+ scope.d.savedStates=[saved];
+ vm.runInContext('viewSavedState(d,d.savedStates[0].id)',scope);
+ assert.ok(vm.runInContext('stateCapturePanel(d)',scope).includes('data-relearn-state="'+saved.id+'"'));
+ const before=plain(scope.model);
+ let saves=0;
+ scope.persist=async()=>{saves++;return true;};
+ scope.api.call=async(action,data)=>{
+  if(action==='learn')return new Promise(resolve=>requests.push({resolve,data}));
+  assert.equal(action,'cancel_learn');cancelled.push(data.capture_id);return {cancelled:true};
+ };
+ const listen=()=>vm.runInContext('learnState(d,d.savedStates[0].id)',scope);
+ let resume;
+ scope.saveQueue=new Promise(resolve=>{resume=resolve;});
+ listen();await h.button('Cancelar').click();resume();await scope.saveQueue;
+ assert.equal(requests.length,0);assert.equal(cancelled.length,0);assert.equal(scope.signalBusy,false);
+ listen();await tick();assert.equal(requests.length,1);assert.equal(requests[0].data.function_key,saved.id);
+ scope.modal.close();assert.equal(scope.signalBusy,false);assert.deepEqual(cancelled,[requests[0].data.capture_id]);
+ listen();await tick();assert.equal(requests.length,2);
+ await scope.modal.emit('close'); // a late event from the previous native dialog
+ requests[0].resolve({learned:true,signal_ref:'stale'});await tick();
+ assert.equal(scope.signalBusy,true);assert.equal(h.button('Guardar señal').disabled,true);
+ requests[1].resolve({learned:true,signal_ref:'discard'});await tick();
+ assert.equal(h.button('Guardar señal').disabled,false);await h.button('Cancelar').click();
+ assert.equal(cancelled.length,1);assert.equal(saves,0);assert.deepEqual(plain(scope.model),before);
+ listen();await tick();requests[2].resolve({learned:true,signal_ref:'wanted'});await tick();
+ await h.button('Guardar señal').click();
+ assert.equal(saves,1);assert.equal(saved.signal.id,'wanted');assert.equal(saved.entity,'button.example');
+ assert.equal(scope.d.savedStates.length,1);assert.equal(cancelled.length,1);assert.equal(scope.pendingSaves,0);
+ assert.deepEqual(h.messages,['Señal del estado actualizada.']);
+}
 
 const assertActionSelector=select=>{
  assert.deepEqual(select.children.slice(0,3).map(child=>[child.tagName,child.value]),[['OPTION','learned'],['OPTION','send_state'],['HR','']]);

@@ -1,12 +1,14 @@
 """Authentication/authorization boundary tests, independent of HA schema parsing."""
 
+import asyncio
+from copy import deepcopy
 from types import ModuleType, SimpleNamespace
 import sys
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
-from tests.ha_fakes import fake_ha_modules
-from tests.helpers import backend_module
+from tests.ha_fakes import FakeHass, fake_ha_modules
+from tests.helpers import DEVICE, FUNCTION, REF, SOURCE, backend_module, get_function, model_fixture, signal_fixture
 
 
 class WebSocketTests(unittest.IsolatedAsyncioTestCase):
@@ -23,6 +25,7 @@ class WebSocketTests(unittest.IsolatedAsyncioTestCase):
             with patch.dict(sys.modules, {"probatio": probatio, "homeassistant.components.websocket_api": api}):
                 sys.modules["homeassistant.components"].websocket_api = api
                 cls.websocket = backend_module("websocket")
+                cls.manager_class = backend_module("manager").IRProManager
 
     def setUp(self):
         self.manager = SimpleNamespace(
@@ -140,6 +143,92 @@ class WebSocketTests(unittest.IsolatedAsyncioTestCase):
         self.manager.async_test_signal.assert_not_awaited()
         self.manager.async_confirm_signal.assert_not_awaited()
         self.manager.async_press.assert_not_awaited()
+
+    async def test_cancel_is_scoped_and_retry_can_use_the_same_remote_immediately(self):
+        hass = FakeHass()
+        manager = self.manager_class(hass, SimpleNamespace(entry_id="entry"))
+        hass.data = {"ir_pro": {"manager": manager}}
+        model = model_fixture()
+        get_function(model)["signal_refs"] = {"press": REF}
+        hass.storage["ir_pro"] = {"model": model, "revision": 2, "signals": {REF: signal_fixture()}}
+        await manager.async_load()
+        original = deepcopy(hass.storage)
+        owner = self.connection(admin=True)
+        request = {"id": 1, "source_id": SOURCE, "device_id": DEVICE, "function_key": FUNCTION,
+                   "signal": "press", "capture_id": "test-capture"}
+        cancel = {"id": 2, "capture_id": "test-capture"}
+        listening, stopped = asyncio.Event(), asyncio.Event()
+
+        async def wait_for_remote(_domain, service, _data):
+            self.assertEqual(service, "learn_command")
+            listening.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                # The native integration needs a chance to release its lock.
+                await asyncio.sleep(0)
+                stopped.set()
+
+        hass.services.hook = wait_for_remote
+        operation = asyncio.create_task(self.websocket.ws_learn(hass, owner, request))
+        await asyncio.wait_for(listening.wait(), 1)
+        other = self.connection(admin=True)
+        await self.websocket.ws_cancel_learn(hass, other, cancel)
+        other.send_result.assert_called_once_with(2, {"cancelled": False})
+        await self.websocket.ws_cancel_learn(hass, owner, {**cancel, "capture_id": "stale"})
+        owner.user.is_admin = False
+        await self.websocket.ws_cancel_learn(hass, owner, cancel)
+        self.assertEqual(owner.send_error.call_args.args[1], "permission_denied")
+        owner.user.is_admin = True
+        owner.send_error.reset_mock()
+        self.assertFalse(stopped.is_set())
+        await self.websocket.ws_cancel_learn(hass, owner, cancel)
+        self.assertTrue(stopped.is_set())
+        self.assertTrue(operation.done())
+        await operation
+        owner.send_result.assert_any_call(1, {"cancelled": True})
+        owner.send_result.assert_any_call(2, {"cancelled": True})
+        self.assertFalse(owner.subscriptions)
+        self.assertEqual(hass.storage, original)
+        self.assertEqual([call[1] for call in hass.services.calls], ["learn_command"])
+        self.assertFalse(manager._operations)
+        hass.services.hook = None
+        await self.websocket.ws_learn(hass, owner, {**request, "id": 3, "capture_id": "new-capture"})
+        self.assertTrue(owner.send_result.call_args.args[1]["learned"])
+        owner.send_error.assert_not_called()
+        self.assertEqual(get_function(manager.model)["signal_refs"]["press"], REF)
+        self.assertFalse(owner.subscriptions)
+        self.assertEqual(hass.services.calls[-1][2]["num_repeats"], 0)
+        await self.websocket.ws_cancel_learn(hass, owner, cancel)
+        owner.send_result.assert_called_with(2, {"cancelled": False})
+
+    async def test_connection_close_stops_only_its_listener(self):
+        hass = FakeHass()
+        manager = self.manager_class(hass, SimpleNamespace(entry_id="entry"))
+        hass.data["ir_pro"] = {"manager": manager}
+        await manager.async_save_model(model_fixture(), 0)
+        owner = self.connection(admin=True)
+        listening = asyncio.Event()
+
+        async def wait(*args):
+            listening.set()
+            await asyncio.Event().wait()
+
+        hass.services.hook = wait
+        request = {"id": 5, "source_id": SOURCE, "device_id": DEVICE, "function_key": FUNCTION,
+                   "signal": "press", "capture_id": "test-disconnect"}
+        operation = asyncio.create_task(self.websocket.ws_learn(hass, owner, request))
+        await asyncio.wait_for(listening.wait(), 1)
+        # A duplicate request must not replace the first cancellation callback.
+        await self.websocket.ws_learn(hass, owner, {**request, "id": 6})
+        self.assertEqual(owner.send_error.call_args.args[1], "busy")
+        for key, stop in list(owner.subscriptions.items()):
+            stop()
+            del owner.subscriptions[key]
+        await asyncio.wait_for(operation, 1)
+        self.assertFalse(manager._operations)
+        self.assertFalse(manager.signals)
+        self.assertEqual([call[1] for call in hass.services.calls], ["learn_command"])
 
     async def test_explicit_double_action_passes_desired_state(self):
         connection = self.connection(admin=True)

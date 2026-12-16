@@ -370,7 +370,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
   const actionSelectOptions = (items,value) => selectOptions(items.slice(0,2),value)+'<hr class="action-separator">'+selectOptions(items.slice(2),value);
   const field = (label,html) => '<label class="field"><span>'+h(label)+'</span>'+html+'</label>';
   const checkField = (key,label,checked) => '<label class="choice small"><input type="checkbox" name="'+esc(key)+'"'+(checked?' checked':'')+'> '+h(label)+'</label>';
-  function closeModal() {if (modal.open) modal.close();}
+  function closeModal() {if(modal.open){modalAbort?.abort();modal.close();}}
   function openNeutralDialog(dialog) {
     const heading=dialog.querySelector('.modal-head h2')||dialog;heading.tabIndex=-1;heading.setAttribute('autofocus','');dialog.setAttribute('autofocus','');
     const restoreScroll=captureScrollPosition();modalScroll.lock(dialog);
@@ -379,6 +379,9 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
   function showModal(title,body,buttons,setup) {
     if (modal.open) modal.close();
     modalAbort?.abort();modalAbort=new AbortController();
+    // Native Escape and backdrop dismissal also end this dialog's listeners.
+    // A close event from a replaced dialog can arrive after it has reopened.
+    modal.addEventListener('close',()=>{if(!modal.open)modalAbort.abort();},{signal:modalAbort.signal});
     const heading=$('#modal-title');if(typeof title==='object'){heading.removeAttribute('data-ir-text');heading.textContent=title.userText;}else bindText(heading,title);modalBody.innerHTML=body;modalFoot.innerHTML='';
     const modalButtons=buttons || [{label:'Cerrar'}];
     $('#modal-close').hidden=modalButtons.some(config=>config.label==='Cancelar');
@@ -529,6 +532,38 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     while(allEntityRecords().some(record=>record.id!==id&&record.entity===entity))entity=stem+'_'+n++;
     return entity;
   }
+  async function captureSignal(d,key,signal,modalSignal) {
+    const token=++operation,capture_id=uid();
+    signalBusy=true;
+    let cancelPending;
+    const stop=()=>{
+      if(token===operation)signalBusy=false;
+      cancelPending?.();
+    };
+    modalSignal.addEventListener('abort',stop,{once:true});
+    try{
+      return await queueRequest(async()=>{
+        if(disposed||modalSignal.aborted||token!==operation)return null;
+        // Cancellation must bypass the queue which is waiting on this capture.
+        // Hold the queue for receiver cleanup, but never for a lost WS response.
+        let timer;
+        const stopped=new Promise(resolve=>{
+          cancelPending=()=>{
+            timer=setTimeout(()=>resolve(null),2500);
+            api.call('cancel_learn',{capture_id}).then(()=>resolve(null),()=>resolve(null));
+          };
+        });
+        try{
+          const request=api.call('learn',{source_id:emitterFor(d.id).sourceId,device_id:d.id,function_key:key,signal,capture_id});
+          return await Promise.race([request,stopped]);
+        }finally{cancelPending=null;clearTimeout(timer);}
+      });
+    }finally{
+      modalSignal.removeEventListener('abort',stop);
+      if(token===operation)signalBusy=false;
+      flushDeferredEnvelope();
+    }
+  }
   function learnState(d,id) {
     if(!isAdmin||saveFailed){toast('No se puede iniciar el aprendizaje. Recarga el panel con permisos de administrador.');return;}
     if(signalBusy){toast('Hay un aprendizaje en curso. Espera a que termine.');return;}
@@ -567,19 +602,17 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
         $('#state-record-name')?.addEventListener('input',()=>{$('#state-record-entity').textContent=readEntity();},{signal:modalAbort.signal});
         const modalSignal=modalAbort.signal;
         const receive=async()=>{
-          if(signalBusy)return;signalBusy=true;const token=++operation;
+          if(signalBusy||modalSignal.aborted)return;
           const status=$('#state-learn-status'),retry=$('#retry-state-capture'),test=$('#test-state-capture');
           retry.hidden=true;test.hidden=true;save.disabled=true;
           status.classList.remove('available');status.classList.add('listening');status.innerHTML='<span class="state-learn-symbol">'+glyph('radio')+'</span><strong>'+h('Escuchando el mando original')+'</strong><span>'+h('Apunta al receptor y pulsa {key} en el mando original.',{key:{i18n:!fields.includes('power')?'la tecla correspondiente':settings.power?'Encender':'Apagar'}})+'</span>';
           try{
-            await saveQueue;if(saveFailed)throw new Error('No se han guardado los cambios del mando.');
-            const result=await queueRequest(()=>api.call('learn',{source_id:emitterFor(d.id).sourceId,device_id:d.id,function_key:recordId,signal:'press'}));
-            if(disposed||modalSignal.aborted||token!==operation)return;
+            const result=await captureSignal(d,recordId,'press',modalSignal);
+            if(disposed||modalSignal.aborted)return;
             if(!result.signal_ref||!(result.learned||result.captured))throw new Error('No se ha confirmado la recepción. Vuelve a intentarlo.');
             capture={kind:'learned',id:result.signal_ref,capturedAt:new Date().toISOString()};
             status.innerHTML='<span class="state-learn-symbol">'+glyph('check')+("</span><strong>"+h("Señal recibida")+"</strong><span>"+h("Puedes guardar el estado directamente.")+"</span>");status.classList.remove('listening');status.classList.add('available');test.hidden=false;save.disabled=false;
           }catch(error){if(!disposed&&!modalSignal.aborted){status.classList.remove('listening');status.innerHTML=("<strong>"+h("No se ha recibido la señal")+"</strong><span>")+errorHTML(error,'Comprueba el receptor y vuelve a intentarlo.')+'</span>';retry.hidden=false;}}
-          finally{signalBusy=false;flushDeferredEnvelope();}
         };
         $('#retry-state-capture').addEventListener('click',receive,{signal:modalSignal});
         $('#test-state-capture').addEventListener('click',async()=>{if(!capture)return;try{await queueRequest(()=>api.call('test_signal',{signal_ref:capture.id}));toast('Señal enviada. Comprueba el resultado en el aparato.');}catch(error){formError(error,'No se ha podido probar la señal.');}},{signal:modalSignal});
@@ -952,14 +985,13 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
       $$('[data-learn-function]',target).forEach(control=>control.addEventListener('click',async()=>{
         if(signalBusy)return;
         const node=functions.find(item=>item.id===control.dataset.learnFunction),signal=control.dataset.signal;if(!node)return;
-        signalBusy=true;const modalSignal=modalAbort.signal,token=++operation,save=modalFoot.lastElementChild;
+        const modalSignal=modalAbort.signal,save=modalFoot.lastElementChild;
         save.disabled=true;control.disabled=true;
         const status=control.closest('.function-signal-row').querySelector('.function-signal-status');
         status.className='function-signal-status state-learn-status listening';status.removeAttribute('data-ir-error');status.innerHTML='<span class="state-learn-symbol">'+glyph('radio')+'</span><strong>'+h('Escuchando el mando original')+'</strong><span>'+h('Apunta al receptor y pulsa la tecla de «{name}».',{name:node.name})+'</span>';
         try{
-          await saveQueue;if(saveFailed)throw new Error('Guarda el dispositivo antes de aprender su señal.');
-          const result=await queueRequest(()=>api.call('learn',{source_id:emitterFor(d.id).sourceId,device_id:d.id,function_key:node.id,signal}));
-          if(disposed||modalSignal.aborted||token!==operation)return;
+          const result=await captureSignal(d,node.id,signal,modalSignal);
+          if(disposed||modalSignal.aborted)return;
           if(!result.signal_ref||!(result.learned||result.captured))throw new Error('No se ha confirmado la recepción de la señal.');
           node.signal_refs={...node.signal_refs,[signal]:result.signal_ref};node.signals={...node.signals,[signal]:true};
           status.classList.remove('listening');status.classList.add('available');status.innerHTML='<span class="state-learn-symbol">'+glyph('check')+("</span><strong>"+h("Señal recibida")+"</strong><span>"+h("Guarda los cambios para asociarla. Probarla es opcional.")+"</span>");
@@ -969,7 +1001,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
             test.addEventListener('click',async()=>{test.disabled=true;try{await queueRequest(()=>api.call('test_signal',{signal_ref:node.signal_refs[signal]}));toast('Señal enviada. Comprueba el resultado en el aparato.');}catch(error){formError(error,'No se ha podido probar la señal.');}finally{test.disabled=false;}},{signal:modalSignal});control.parentElement.appendChild(test);
           }
         }catch(error){if(!disposed&&!modalSignal.aborted){status.classList.remove('listening');bindError(status,error,'No se ha recibido la señal. Vuelve a intentarlo.');}}
-        finally{signalBusy=false;if(!disposed&&!modalSignal.aborted){save.disabled=false;control.disabled=false;}flushDeferredEnvelope();}
+        finally{if(!disposed&&!modalSignal.aborted){save.disabled=false;control.disabled=false;}}
       },{signal:modalAbort.signal}));
       $$('[data-test-function]',target).forEach(control=>control.addEventListener('click',async()=>{const node=functions.find(item=>item.id===control.dataset.testFunction),ref=node?.signal_refs?.[control.dataset.signal];if(!ref)return;control.disabled=true;try{await queueRequest(()=>api.call('test_signal',{signal_ref:ref}));toast('Señal enviada. Comprueba el resultado en el aparato.');}catch(error){formError(error,'No se ha podido probar la señal.');}finally{control.disabled=false;}},{signal:modalAbort.signal}));
       $$('[data-clear-function]',target).forEach(control=>control.addEventListener('click',()=>{const node=functions.find(item=>item.id===control.dataset.clearFunction);if(node)confirmSignalRemoval(node.name,()=>{delete node.signal_refs[control.dataset.signal];renderLearningFields();});},{signal:modalAbort.signal}));

@@ -1,5 +1,6 @@
 """Authenticated and validated WebSocket commands for the IR Pro panel."""
 
+import asyncio
 import logging
 
 import probatio
@@ -8,6 +9,7 @@ from homeassistant.components import websocket_api
 from .const import DOMAIN
 from .errors import IRProError
 from .localization import localize_message, localize_result
+from .manager import LearnSession
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -68,10 +70,42 @@ async def ws_save(hass, connection, msg):
     "type": "ir_pro/learn", probatio.Optional("language"): str, probatio.Required("source_id"): str,
     probatio.Required("device_id"): str, probatio.Required("function_key"): str,
     probatio.Required("signal"): probatio.In(["press", "on", "off"]),
+    probatio.Optional("capture_id"): str,
 })
 @websocket_api.async_response
 async def ws_learn(hass, connection, msg):
-    await _run(hass, connection, msg, lambda m: m.async_learn(msg["source_id"], msg["device_id"], msg["function_key"], msg["signal"]))
+    async def learn(manager):
+        args = msg["source_id"], msg["device_id"], msg["function_key"], msg["signal"]
+        if "capture_id" not in msg:  # Older panels
+            return await manager.async_learn(*args)
+        key = (DOMAIN, "learn", msg["capture_id"])
+        if key in connection.subscriptions:
+            raise IRProError("busy", "El emisor está ocupado. Espera a que termine la operación.")
+        session = LearnSession()
+        # HA also invokes this callback if the client disconnects.
+        connection.subscriptions[key] = session.cancel
+        try:
+            return await manager.async_learn(*args, session=session)
+        finally:
+            connection.subscriptions.pop(key, None)
+
+    await _run(hass, connection, msg, learn)
+
+
+@websocket_api.websocket_command({
+    "type": "ir_pro/cancel_learn", probatio.Optional("language"): str,
+    probatio.Required("capture_id"): str,
+})
+@websocket_api.async_response
+async def ws_cancel_learn(hass, connection, msg):
+    async def cancel(_manager):
+        stop = connection.subscriptions.get((DOMAIN, "learn", msg["capture_id"]))
+        task = stop() if stop else None
+        if task is not None:
+            await asyncio.wait({task})
+        return {"cancelled": task is not None}
+
+    await _run(hass, connection, msg, cancel)
 
 
 @websocket_api.websocket_command({
@@ -119,5 +153,5 @@ async def ws_delete_saved_states(hass, connection, msg):
 
 
 def async_register(hass) -> None:
-    for command in (ws_get, ws_subscribe, ws_save, ws_learn, ws_test_signal, ws_confirm_signal, ws_press, ws_send_state, ws_delete_saved_states):
+    for command in (ws_get, ws_subscribe, ws_save, ws_learn, ws_cancel_learn, ws_test_signal, ws_confirm_signal, ws_press, ws_send_state, ws_delete_saved_states):
         websocket_api.async_register_command(hass, command)

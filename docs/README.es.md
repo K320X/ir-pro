@@ -54,7 +54,7 @@ En Calor, Frío y Automático puedes elegir entre **16 y 30 °C**. Deshumidifica
 4. Guarda cuando llegue la señal. Probarla es opcional.
 5. Los estados nuevos aparecen al principio de la tabla junto a su entidad de tipo `button`. Copia el identificador de la entidad para utilizarlo en automatizaciones o scripts.
 
-Cada combinación tiene una señal activa. Al pulsar **Reaprender señal**, la nueva grabación sustituye a la anterior cuando pulsas **Guardar señal**. Si pulsas **Cancelar** después de recibirla, conservas la señal anterior y su entidad.
+Cada combinación tiene una señal activa. En **Reaprender señal**, pulsa **Cancelar** para detener la escucha y volver a intentarlo. Si ya recibiste la señal, puedes descartarla con **Cancelar**. Solo **Guardar señal** sustituye la grabación anterior y conserva la misma entidad.
 
 <img src="images/state-learning-en.jpg" alt="Ventana de aprendizaje con nombre del estado editable, entidad que se creará e indicador de escucha activa" width="720">
 

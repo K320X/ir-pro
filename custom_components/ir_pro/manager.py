@@ -24,6 +24,24 @@ from .studio import (active_controlled_fields, apply_state_effect, independent_a
 _LOGGER = logging.getLogger(__name__)
 
 
+class LearnSession:
+    """Only the wait for IR input can be interrupted, never a storage write."""
+
+    def __init__(self) -> None:
+        self.listener: asyncio.Task | None = None
+        self.cancelled = False
+
+    def cancel(self) -> asyncio.Task | None:
+        """Stop polling once and let the caller wait for Broadlink's cleanup."""
+        task = self.listener
+        if task is not None and not task.done():
+            if not self.cancelled and not task.cancelling():
+                self.cancelled = True
+                task.cancel()
+            return task
+        return None
+
+
 class IRProManager:
     """One manager, one Store and immutable identities for a HA instance."""
 
@@ -337,12 +355,15 @@ class IRProManager:
             # Broadlink validates the stored code before its repeat loop. Zero
             # repetitions checks capture without sending data to the hardware.
             data["num_repeats"] = 0
+        deadline = asyncio.timeout(LEARN_TIMEOUT)
         try:
-            await asyncio.wait_for(
-                self.hass.services.async_call("remote", service, data, blocking=True),
-                timeout=LEARN_TIMEOUT,
-            )
-        except asyncio.TimeoutError as err:
+            async with deadline:
+                await self.hass.services.async_call("remote", service, data, blocking=True)
+        except TimeoutError as err:
+            # Broadlink also raises TimeoutError after a completed IR listen
+            # without input. Only our outer deadline implies a stuck listener.
+            if service == "learn_command" and not deadline.expired():
+                raise IRProError("learn_failed", "No se ha capturado una señal válida. Vuelve a aprenderla.") from err
             self._cooldowns[source_id] = time.monotonic() + 35
             raise IRProError("learn_failed" if service == "learn_command" or validate_only else "command_failed", "El emisor no ha respondido a tiempo. Espera unos segundos y vuelve a intentarlo.") from err
         except Exception as err:
@@ -368,7 +389,8 @@ class IRProManager:
             finally:
                 self._operations.discard(task)
 
-    async def async_learn(self, source_id: str, device_id: str, function_key: str, signal: str) -> dict:
+    async def async_learn(self, source_id: str, device_id: str, function_key: str, signal: str,
+                          *, session: LearnSession | None = None) -> dict:
         emitter, _ = self._find_device(device_id)
         if emitter["sourceId"] != source_id or signal not in ("press", "on", "off"):
             raise IRProError("invalid_signal", "El dispositivo y la señal no corresponden al emisor.")
@@ -397,7 +419,18 @@ class IRProManager:
                 "created": time.time(),
             }
             try:
-                await self._remote_call(source_id, "learn_command", record)
+                session = session or LearnSession()
+                session.listener = task
+                try:
+                    await self._remote_call(source_id, "learn_command", record)
+                except asyncio.CancelledError:
+                    if not session.cancelled or self._closing:
+                        raise
+                    return {"cancelled": True}
+                finally:
+                    session.listener = None
+                if session.cancelled:
+                    return {"cancelled": True}
                 # The native learning service can swallow capture timeouts.
                 # Validate the unique new command through its public service.
                 await self._remote_call(source_id, "send_command", record, validate_only=True)
