@@ -46,6 +46,8 @@ La interfaz sigue el idioma del usuario de Home Assistant. Está disponible en *
 
 ### Aprender un estado completo
 
+En Calor, Frío y Automático puedes elegir entre **16 y 30 °C**. Deshumidificar y Ventilación funcionan sin temperatura objetivo. Graba solo las combinaciones que admita tu mando físico. Los estados que ya guardaste conservan sus señales e identificadores de entidad.
+
 1. Prepara la combinación en IR Pro, por ejemplo **Calor · 24 °C · Ventilador 3**, y configura lo mismo en el mando original.
 2. Pulsa **Aprender estado**. El nombre sugerido se puede modificar.
 3. Para grabar un estado de encendido, empieza con el mando original apagado, apunta al Broadlink y pulsa **Encender** con los ajustes previstos. Para el estado apagado, pulsa **Apagar**. Una tecla de temperatura o ventilador puede no incluir la orden de encendido.

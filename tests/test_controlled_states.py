@@ -167,6 +167,42 @@ class ControlledStateManagerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(restored.envelope(), self.manager.envelope())
         self.assertEqual(get_studio(restored.model)["savedStates"][0]["controlled_fields"], WITHOUT_SWING)
 
+    async def test_lower_setpoints_coexist_with_an_existing_18_degree_capture(self):
+        model = scoped_fixture()
+        get_studio(model)["savedStates"][0]["settings"]["temperature"] = 18
+        await self.prepare(model)
+        original = deepcopy(get_studio(self.manager.model)["savedStates"][0])
+        original_function = deepcopy(get_function(self.manager.model))
+        candidate = self.manager.envelope()["model"]
+        device = candidate["emitters"][0]["devices"][0]
+        for temperature in (17, 16):
+            key, ref = f"heat-{temperature}", f"ref-{temperature}"
+            function = deepcopy(original_function)
+            function.update(key=key, name=f"Heat {temperature}", entity=f"button.heat_{temperature}",
+                            signal_refs={"press": ref})
+            device["functions"].append(function)
+            device["layout"]["rows"].append({"id": f"row-{key}", "height": 1, "columns": 1, "cells": [key]})
+            device["studio"]["savedStates"].append({
+                "id": key, "controlled_fields": WITHOUT_SWING,
+                "settings": {**original["settings"], "temperature": temperature},
+            })
+            self.manager.signals[ref] = signal_fixture(function_key=key, command=key, captured=True)
+        device["studio"]["state"] = settings(temperature=16)
+        await self.manager.async_save_model(candidate, self.manager.revision)
+        restored = self.manager_class(self.hass, self.entry)
+        await restored.async_load()
+        self.assertEqual(restored.envelope(), self.manager.envelope())
+        self.assertEqual(get_studio(restored.model)["savedStates"][0], original)
+        self.assertEqual(get_function(restored.model), original_function)
+        self.assertEqual(self.hass.services.calls, [])
+        with self.assertRaises(self.error) as caught:
+            await restored.async_send_state(DEVICE, settings(temperature=15))
+        self.assertEqual(caught.exception.code, "invalid_model")
+        for temperature in (16, 17, 18):
+            await restored.async_send_state(DEVICE, settings(temperature=temperature))
+        self.assertEqual([call[2]["command"] for call in self.hass.services.calls],
+                         ["heat-16", "heat-17", self.manager.signals[REF]["command"]])
+
     async def test_broader_legacy_does_not_match_but_direct_entity_retains_meaning(self):
         await self.prepare(studio_fixture())
         candidate = self.manager.envelope()["model"]

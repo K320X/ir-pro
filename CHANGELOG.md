@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.4
+
+- Allow 16 °C and 17 °C in Heat, Cool and Auto, including saved states and independent temperature controls. Existing recordings and entity IDs need no migration.
+
 ## 0.2.0b5
 
 - Show the current mode, fan speed and swing position directly on their state remote folder buttons.

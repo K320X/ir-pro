@@ -143,7 +143,9 @@ class GenericIndependentManagerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(hass.services.calls), 1)
 
     async def test_temperature_deltas_clamp_only_after_successful_send(self):
-        for temperature, delta, expected in ((29, 1, 30), (30, 1, 30), (19, -1, 18), (18, -1, 18)):
+        for temperature, delta, expected in (
+            (29, 1, 30), (30, 1, 30), (19, -1, 18), (18, -1, 17), (17, -1, 16), (16, -1, 16), (16, 1, 17),
+        ):
             model = generic_fixture("temp_up" if delta > 0 else "temp_down", {"temperature_delta": delta})
             get_studio(model)["state"]["temperature"] = temperature
             manager, hass = await self.prepare(model)

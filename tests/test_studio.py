@@ -150,7 +150,7 @@ class StudioValidationTests(unittest.TestCase):
         self.assertEqual(get_function(result)["entity"], get_function(current)["entity"])
 
     def test_invalid_configurations_are_rejected_without_coercing_values(self):
-        for change in ({"temperature": True}, {"temperature": 31}, {"power": "true"},
+        for change in ({"temperature": True}, {"temperature": 15}, {"temperature": 31}, {"power": "true"},
                        {"mode": "unknown"}, {"fan": "speed_6"}, {"swing": "position_7"}):
             with self.subTest(change=change), self.assertRaises(self.error):
                 self.module.validate_configuration(settings(**change))

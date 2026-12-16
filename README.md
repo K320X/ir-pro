@@ -46,6 +46,8 @@ The interface follows the Home Assistant user's language: **English and Spanish*
 
 ### Learn a complete state
 
+IR Pro lets you set **16–30 °C** in Heat, Cool and Auto. Dry and Fan have no target temperature. Only learn combinations your physical remote supports. Existing recordings keep their signals and entity IDs.
+
 1. Set the desired combination in IR Pro, for example **Heat · 24 °C · Fan 3**. Configure the same settings on the original remote.
 2. Select **Learn state**. The suggested state name is editable.
 3. For an on state, start with the original remote off, point it at the Broadlink and press **On** with the intended settings. For the off state, press **Off**. A temperature or fan key may omit the instruction to turn the appliance on.

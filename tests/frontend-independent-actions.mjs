@@ -6,6 +6,10 @@ import vm from 'node:vm';
 import {importModel,exportModel,reconcileCanonical,independentStateEffect,linkedActionEffect,actionStateField,controlledStateFields,recordStateFields,projectState,findSavedState} from '../custom_components/ir_pro/frontend/ir-pro-model.js';
 
 const source=readFileSync(new URL('../custom_components/ir_pro/frontend/ir-pro-controller.js',import.meta.url),'utf8');
+const commandContext=scope=>{
+ vm.createContext(withLocale(scope));
+ vm.runInContext(source.split('\n').find(line=>line.trimStart().startsWith('const temperatureRange =')),scope);
+};
 const extract=name=>{
   const start=[source.indexOf('  function '+name+'('),source.indexOf('  async function '+name+'(')].filter(index=>index>=0).sort((a,b)=>a-b)[0];
   const next=/\n  (?:async )?function /g;next.lastIndex=start+1;const end=next.exec(source)?.index??source.length;
@@ -71,7 +75,7 @@ let calls=[],fail=false,renders=0,errors=0;
 const replyWithState=state=>{const response={model:structuredClone(wire),revision:10};response.model.emitters[0].devices[0].studio.state=structuredClone(state);return response;};
 let validatedDevices=0,validConfiguration=true;
 const runtime={independentStateEffect,independentSending:false,signalBusy:false,disposed:false,model:importModel(wire,device.id),confirmedWire:{},revision:0,catalog:[],modes:run('modes'),fans:run('fans'),swingStates:run('swingStates'),emitterFor:()=>({sourceId:'broadlink-source'}),copy:structuredClone,importModel,validateDevice(){validatedDevices++;return validConfiguration;},render(){renders++;},toast(){},api:{call:async(action,data)=>{calls.push([action,data]);if(fail)throw new Error('IR unavailable');return replyWithState({...runtime.d.state,fan:'auto'});}},queuePhysical:async action=>{try{return await action();}catch{errors++;return false;}}};
-vm.createContext(withLocale(runtime));vm.runInContext(extract('adoptCommandEnvelope')+'\n'+extract('executeIndependent'),runtime);
+commandContext(runtime);vm.runInContext(extract('adoptCommandEnvelope')+'\n'+extract('executeIndependent'),runtime);
 runtime.d=structuredClone(device);runtime.b=structuredClone(fanAuto);
 const before=structuredClone(runtime.d.state);runtime.b.signals.press=false;
 assert.equal(await vm.runInContext('executeIndependent(d,b)',runtime),false);assert.equal(calls.length,0);assert.deepEqual(runtime.d.state,before);
@@ -122,7 +126,7 @@ const current=runtime.model.emitters[0].devices[0];assert.equal(current.rows[0].
 assert.equal(exportModel(runtime.model).emitters[0].devices[0].functions.some(fn=>fn.key===fanAuto.id),false,'The next save cannot resurrect a concurrently deleted action');
 assert.ok(!JSON.stringify(exportModel(runtime.model)).includes('captured-fan-auto'));
 const canonicalBefore=JSON.stringify(runtime.confirmedWire);
-for(const invalid of [{},{model:null,revision:21},canonicalResponse({...serverState,fan:'invalid'}),{model:{version:2,emitters:[]},revision:21}]){
+for(const invalid of [{},{model:null,revision:21},canonicalResponse({...serverState,fan:'invalid'}),canonicalResponse({...serverState,temperature:15}),{model:{version:2,emitters:[]},revision:21}]){
  runtime.api.call=async()=>invalid;
  assert.equal(await vm.runInContext('executeIndependent(d,b)',runtime),false);assert.equal(runtime.independentSending,false);
  assert.deepEqual(runtime.d.state,stateAfterDeletion);assert.equal(JSON.stringify(runtime.confirmedWire),canonicalBefore);
@@ -171,12 +175,12 @@ let genericCalls=[],genericRevision=1;
 const genericRuntime={model:genericModel,disposed:false,independentSending:false,signalBusy:false,revision:1,catalog:[],confirmedWire:{},copy:structuredClone,importModel,independentStateEffect,linkedActionEffect,actionStateField,controlledStateFields,modes:run('modes'),fans:run('fans'),swingStates:run('swingStates'),independentChoices:run('independentChoices'),independentActionFor:run('independentActionFor'),dualActions:run('dualActions'),dualStateIndex:run('dualStateIndex'),dualPowerLinked:run('dualPowerLinked'),emitterFor:()=>({sourceId:'generic-source'}),validateDevice:()=>true,render(){},toast(){},clearActionError(){},temperatureAvailable:()=>true,clamp:context.clamp,queuePhysical:async action=>action(),persist:async after=>after?.(),savedStateFor:()=>null};
 genericRuntime.api={call:async(action,data)=>{
  genericCalls.push([action,data]);const next=exportModel(genericRuntime.model),target=next.emitters[0].devices[0],fn=target.functions.find(fn=>fn.key===data.function_key);assert.equal(action,'press');assert.ok(fn);
- const effect=fn.state_effect;if(Object.hasOwn(effect,'temperature_delta'))target.studio.state.temperature=Math.min(30,Math.max(18,target.studio.state.temperature+effect.temperature_delta));else if(effect.swing_toggle)target.studio.state.swing=target.studio.state.swing==='auto'?'off':'auto';else Object.assign(target.studio.state,effect);
+ const effect=fn.state_effect;if(Object.hasOwn(effect,'temperature_delta'))target.studio.state.temperature=Math.min(30,Math.max(16,target.studio.state.temperature+effect.temperature_delta));else if(effect.swing_toggle)target.studio.state.swing=target.studio.state.swing==='auto'?'off':'auto';else Object.assign(target.studio.state,effect);
  for(const row of target.studio.rows)for(const parent of row.cells||[])if(parent?.type==='dual'){const child=parent.independentActions?.find(child=>child.id===fn.key);if(child)parent.activeSide=1-child.action_index;}
  for(const fn of target.functions)fn.signals=Object.fromEntries(Object.keys(fn.signal_refs||{}).map(key=>[key,true]));
  return {model:next,revision:++genericRevision};
 }};
-vm.createContext(withLocale(genericRuntime));vm.runInContext(['adoptCommandEnvelope','executeIndependent','learnedActionFor','executeAction','commitState'].map(extract).join('\n'),genericRuntime);
+commandContext(genericRuntime);vm.runInContext(['adoptCommandEnvelope','executeIndependent','learnedActionFor','executeAction','commitState'].map(extract).join('\n'),genericRuntime);
 const pressDual=async()=>{genericRuntime.d=genericRuntime.model.emitters[0].devices[0];genericRuntime.b=genericRuntime.d.rows[1].cells[1];return vm.runInContext('executeAction(d,b)',genericRuntime);};
 assert.equal(await pressDual(),true);assert.equal(genericRuntime.model.emitters[0].devices[0].state.power,true);assert.equal(genericCalls[0][1].function_key,powerChildren[0].id);
 assert.equal(await pressDual(),true);assert.equal(genericRuntime.model.emitters[0].devices[0].state.power,false);assert.equal(genericCalls[1][1].function_key,powerChildren[1].id);
@@ -207,7 +211,7 @@ const aggregateReply={revision:30,model:structuredClone(aggregateWire)},aggregat
 aggregateTarget.studio.state.swing='position_6';aggregateTarget.functions=aggregateTarget.functions.filter(fn=>fn.key!==fanAuto.id);aggregateTarget.studio.rows[0].cells[0].independentActions=aggregateTarget.studio.rows[0].cells[0].independentActions.filter(node=>node.id!==fanAuto.id);aggregateTarget.studio.rows.push({id:'concurrent-row',type:'display',width:3,height:2,fields:{temperature:true}});for(const row of aggregateTarget.layout.rows)row.cells=row.cells.map(key=>key===fanAuto.id?null:key);
 let resolveAggregate,aggregateError,aggregateCall;
 const aggregateRuntime={independentSending:false,disposed:false,catalog:[],revision:20,confirmedWire:structuredClone(aggregateWire),model:importModel(aggregateWire,aggregateDevice.id),controlledStateFields,importModel,copy:structuredClone,modes:run('modes'),fans:run('fans'),swingStates:run('swingStates'),emitterFor:()=>({sourceId:'broadlink-source'}),validateDevice:()=>true,render(){},toast(){},clearActionError(){},savedStateFor:()=>({signal:{kind:'learned',id:'aggregate'}}),persist:async after=>{try{return await after();}catch(error){aggregateError=error;return false;}},api:{call:async(action,data)=>{aggregateCall=[action,data];return new Promise(resolve=>{resolveAggregate=resolve;});}}};
-vm.createContext(withLocale(aggregateRuntime));vm.runInContext(extract('adoptCommandEnvelope')+'\n'+extract('commitState')+'\n'+extract('executeAction'),aggregateRuntime);aggregateRuntime.d=aggregateRuntime.model.emitters[0].devices[0];
+commandContext(aggregateRuntime);vm.runInContext(extract('adoptCommandEnvelope')+'\n'+extract('commitState')+'\n'+extract('executeAction'),aggregateRuntime);aggregateRuntime.d=aggregateRuntime.model.emitters[0].devices[0];
 const aggregatePending=vm.runInContext('commitState(d,"Enviar",true)',aggregateRuntime);assert.equal(aggregateRuntime.independentSending,true);assert.equal(aggregateCall[0],'send_state');assert.deepEqual(Array.from(aggregateCall[1].controlled_fields),['power','mode','temperature','fan']);
 const beforePending=JSON.stringify(aggregateRuntime.model);aggregateRuntime.b={type:'button',action:'temp_up'};assert.equal(await vm.runInContext('executeAction(d,b)',aggregateRuntime),false);assert.equal(JSON.stringify(aggregateRuntime.model),beforePending);
 resolveAggregate(aggregateReply);assert.equal(await aggregatePending,true);assert.equal(aggregateRuntime.independentSending,false);const afterAggregate=aggregateRuntime.model.emitters[0].devices[0];assert.equal(afterAggregate.state.swing,'position_6');assert.equal(aggregateRuntime.d.state.swing,'position_6');assert.ok(afterAggregate.rows.some(row=>row.id==='concurrent-row'));assert.ok(!exportModel(aggregateRuntime.model).emitters[0].devices[0].functions.some(fn=>fn.key===fanAuto.id));
@@ -231,7 +235,7 @@ const settingsRuntime={model:settingsFixture(),independentSending:false,disposed
  if(responseChange==='phase')dual.activeSide=1;
  return {revision:++genericRevision,model:next};
 }}};
-vm.createContext(withLocale(settingsRuntime));vm.runInContext(['adoptCommandEnvelope','commitState','learnedActionFor','executeAction'].map(extract).join('\n'),settingsRuntime);
+commandContext(settingsRuntime);vm.runInContext(['adoptCommandEnvelope','commitState','learnedActionFor','executeAction'].map(extract).join('\n'),settingsRuntime);
 const pressSettingsDual=async()=>{settingsRuntime.d=settingsRuntime.model.emitters[0].devices[0];settingsRuntime.b=settingsRuntime.d.rows[1].cells[1];return vm.runInContext('executeAction(d,b)',settingsRuntime);};
 const detachedDual=settingsRuntime.model.emitters[0].devices[0].rows[1].cells[1];assert.equal(await pressSettingsDual(),true);assert.equal(detachedDual.activeSide,0);assert.equal(settingsRuntime.model.emitters[0].devices[0].rows[1].cells[1].activeSide,1);assert.deepEqual(phaseSaves,[1]);
 assert.equal(await pressSettingsDual(),true);assert.equal(settingsRuntime.model.emitters[0].devices[0].rows[1].cells[1].activeSide,0);assert.deepEqual(phaseSaves,[1,0]);assert.equal(settingsRuntime.model.emitters[0].devices[0].state.temperature,24);
@@ -266,6 +270,28 @@ function genericSendHarness(){
  const capture=()=>{const d=device(),fields=controlledStateFields(d),id=randomUUID(),record={id,name:'Ajustes capturados',entity:'button.saved_'+id.replaceAll('-',''),controlled_fields:fields,settings:projectState(d.state,fields),signal:{kind:'learned',id:'saved-reference-'+id}};d.savedStates=[record];return record;};
  const send=()=>{runtime.d=device();runtime.b=runtime.d.rows.at(-1).cells[0];return vm.runInContext('executeAction(d,b)',runtime);};
  return {runtime,calls,messages,errors,stats,device,response,capture,send};
+}
+
+// Lowering the setpoint must not replay the old minimum. A matching signal
+// must survive both server confirmation and the panel's initial validation.
+for(const mode of ['heat','cool','auto','dry','fan']){
+ const h=genericSendHarness(),d=h.device();
+ Object.assign(d.state,{mode,temperature:18});
+ const previous=h.capture();
+ vm.runInContext(source.split('\n').find(line=>line.trimStart().startsWith('const temperatureAvailable ='))+'\n'+extract('commitState'),h.runtime);
+ h.runtime.persist=async after=>{h.stats.persists++;return after();};
+ const lower=()=>vm.runInContext('executeAction(d,d.rows[2].cells[0])',h.runtime);
+ await lower();
+ if(mode==='dry'||mode==='fan'){
+  assert.equal(d.state.temperature,18);assert.equal(h.stats.persists,0);assert.deepEqual(h.calls,[]);continue;
+ }
+ assert.equal(d.state.temperature,17);assert.deepEqual(h.calls,[]);
+ await lower();assert.equal(d.state.temperature,16);assert.deepEqual(h.calls,[]);
+ await lower();assert.equal(d.state.temperature,16);assert.equal(h.stats.persists,2);
+ const low=h.capture();d.savedStates.push(previous);
+ assert.equal(await h.send(),true);assert.equal(h.calls[0][1].state.temperature,16);
+ assert.equal(h.device().state.temperature,16);assert.equal(findSavedState(h.device()).id,low.id);
+ assert.equal(findSavedState(h.device(),{...d.state,temperature:18}).id,previous.id);
 }
 
 // Each press sends one exact snapshot, including an off state, without first

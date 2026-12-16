@@ -1,9 +1,9 @@
-import {icon} from './ir-pro-icons.js?v=1.0.3';
-import {importModel,exportModel,reconcileCanonical,independentStateEffect,linkedActionEffect,actionStateField,controlledStateFields,recordStateFields,projectState,scopedStateKey,stateRecordMatches,findSavedState} from './ir-pro-model.js?v=1.0.3';
-import {mountIconPickers} from './ir-pro-pickers.js?v=1.0.3';
-import {createModalScrollLock} from './ir-pro-modal-scroll.js?v=1.0.3';
-import {createControlEditor,controlNeedsState} from './ir-pro-editing.js?v=1.0.3';
-import {createI18n} from './ir-pro-i18n.js?v=1.0.3';
+import {icon} from './ir-pro-icons.js?v=1.0.4';
+import {importModel,exportModel,reconcileCanonical,independentStateEffect,linkedActionEffect,actionStateField,controlledStateFields,recordStateFields,projectState,scopedStateKey,stateRecordMatches,findSavedState} from './ir-pro-model.js?v=1.0.4';
+import {mountIconPickers} from './ir-pro-pickers.js?v=1.0.4';
+import {createModalScrollLock} from './ir-pro-modal-scroll.js?v=1.0.4';
+import {createControlEditor,controlNeedsState} from './ir-pro-editing.js?v=1.0.4';
+import {createI18n} from './ir-pro-i18n.js?v=1.0.4';
 export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n('es')) {
   const scope=root.getRootNode(),lifecycle=new AbortController();
   let disposed=false,catalog=initial.catalog||[],revision=initial.revision||0,saveQueue=Promise.resolve(true),saveFailed=false,actionError='',signalBusy=false,independentSending=false,operation=0,pendingSaves=0,unsubscribe=null,lastAmbientSnapshot='',deferredEnvelope=null,scrollGeneration=0,inputGeneration=0,lastRenderedRoute='';
@@ -48,6 +48,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
   const copy = value => JSON.parse(JSON.stringify(value));
   const clamp = (value, min, max, fallback) => Number.isFinite(Number(value)) ? Math.min(max, Math.max(min, Math.round(Number(value)))) : fallback;
   const modes = [{value:'cool',name:'Frío',icon:'snowflake'},{value:'heat',name:'Calor',icon:'sun'},{value:'dry',name:'Deshumidificar',icon:'droplet'},{value:'fan',name:'Ventilación',icon:'fan'},{value:'auto',name:'Automático',icon:'auto'}];
+  const temperatureRange = {min:16,max:30};
   const fans = [{value:'auto',name:'Automático'},{value:'low',name:'Velocidad 1'},{value:'medium',name:'Velocidad 2'},{value:'high',name:'Velocidad 3'},{value:'speed_4',name:'Velocidad 4'},{value:'speed_5',name:'Velocidad 5'}];
   const fanChoices = folder => fans.filter((speed,index)=>index===0?folder.fanAuto!==false:index<=clamp(folder.fanSpeedCount,2,5,3));
   const fanBinding = value => value==='auto'?['Ventilador automático',{}]:['Ventilador {number}',{number:locale.number(Math.max(0,fans.findIndex(speed=>speed.value===value)))}];
@@ -215,7 +216,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     if (!['simple','stateful'].includes(d.type)) return false;
     d.state = {...{power:true,mode:'cool',temperature:24,fan:'auto',swing:false},...d.state};
     d.state.power = !!d.state.power; d.state.swing = swingValue(d.state);
-    d.state.temperature = clamp(d.state.temperature,18,30,24);
+    d.state.temperature = clamp(d.state.temperature,temperatureRange.min,temperatureRange.max,24);
     if (!modes.some(m=>m.value===d.state.mode)) d.state.mode='cool';
     if (!fans.some(f=>f.value===d.state.fan)) d.state.fan='auto';
     if(!Array.isArray(d.savedStates))d.savedStates=[];
@@ -633,7 +634,9 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
   function adoptCommandEnvelope(result,d,sourceId) {
     const emitter=result?.model?.emitters?.find(item=>item.sourceId===sourceId&&item.devices?.some(device=>device.id===d.id));
     const state=emitter?.devices.find(device=>device.id===d.id)?.studio?.state;
-    if(!Number.isInteger(result?.revision)||!state||typeof state.power!=='boolean'||!modes.some(option=>option.value===state.mode)||!Number.isInteger(state.temperature)||state.temperature<18||state.temperature>30||!fans.some(option=>option.value===state.fan)||!swingStates.some(option=>option.value===state.swing))throw new Error('No se ha podido confirmar el estado del mando. Recarga el panel antes de continuar.');
+    if(!Number.isInteger(result?.revision)||!state||typeof state.power!=='boolean'||!modes.some(option=>option.value===state.mode)||
+      !Number.isInteger(state.temperature)||state.temperature<temperatureRange.min||state.temperature>temperatureRange.max||
+      !fans.some(option=>option.value===state.fan)||!swingStates.some(option=>option.value===state.swing))throw new Error('No se ha podido confirmar el estado del mando. Recarga el panel antes de continuar.');
     const canonical=importModel(result.model,model.selected);
     if(!canonical.emitters.every(item=>item.devices.every(validateDevice)))throw new Error('No se ha podido confirmar la configuración del mando. Recarga el panel antes de continuar.');
     confirmedWire=copy(result.model);revision=result.revision;catalog=result.catalog||catalog;model=canonical;
@@ -734,7 +737,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     if (b.action==='power_off') {s.power=false;return commitState(d,t('Apagado')+(separate?separateHint:''),!separate);}
     if (b.action==='temp_up'||b.action==='temp_down') {
       if (!temperatureAvailable(d)) {toast('Este modo no permite ajustar la temperatura.');return false;}
-      const next=clamp(s.temperature+(b.action==='temp_up'?1:-1),18,30,24);
+      const next=clamp(s.temperature+(b.action==='temp_up'?1:-1),temperatureRange.min,temperatureRange.max,24);
       if(next===s.temperature){toast('Límite de temperatura: {temperature} °C.',{temperature:locale.number(s.temperature)});return false;}s.temperature=next;label=t('Temperatura {temperature} °C',{temperature:locale.number(s.temperature)});
     } else if(b.action==='set_mode' && modes.some(v=>v.value===b.value)){s.mode=b.value;label=t('Modo {mode}',{mode:t(currentMode(s).name).toLocaleLowerCase(locale.language)});}
     else if(b.action==='set_fan' && fans.some(v=>v.value===b.value)){s.fan=b.value;label=fanDescription(s.fan);}

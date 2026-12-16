@@ -9,6 +9,8 @@ from typing import Any
 from .errors import IRProError
 
 MODES = {"cool", "heat", "dry", "fan", "auto"}
+MIN_TEMPERATURE = 16
+MAX_TEMPERATURE = 30
 FANS = {"auto", "low", "medium", "high", "speed_4", "speed_5"}
 SWINGS = {"off", "auto", *(f"position_{n}" for n in range(1, 7))}
 CONTROLLED_FIELDS = ("power", "mode", "temperature", "fan", "swing")
@@ -81,7 +83,8 @@ def state_effect_identity(effect: dict) -> str:
 
 def apply_state_effect(state: dict, effect: dict) -> dict:
     if "temperature_delta" in effect:
-        return {"temperature": min(30, max(18, state["temperature"] + effect["temperature_delta"]))}
+        target = state["temperature"] + effect["temperature_delta"]
+        return {"temperature": min(MAX_TEMPERATURE, max(MIN_TEMPERATURE, target))}
     if "swing_toggle" in effect:
         return {"swing": "off" if state["swing"] == "auto" else "auto"}
     return dict(effect)
@@ -143,7 +146,7 @@ def validate_configuration(value: Any, *, full: bool = False) -> dict:
     mode, fan = value.get("mode"), value.get("fan")
     if not isinstance(mode, str) or mode not in MODES or not isinstance(fan, str) or fan not in FANS:
         _fail("El modo o la velocidad del mando no son válidos.")
-    temperature = _integer(value.get("temperature"), 18, 30, "La temperatura")
+    temperature = _integer(value.get("temperature"), MIN_TEMPERATURE, MAX_TEMPERATURE, "La temperatura")
     swing = value.get("swing", "off")
     if type(swing) is bool:
         swing = "auto" if swing else "off"
@@ -213,7 +216,7 @@ def project_configuration(value: Any, fields: list[str]) -> dict:
         if field == "power":
             state[field] = setting
         elif field == "temperature":
-            state[field] = _integer(setting, 18, 30, "La temperatura")
+            state[field] = _integer(setting, MIN_TEMPERATURE, MAX_TEMPERATURE, "La temperatura")
         else:
             allowed = {"mode": MODES, "fan": FANS, "swing": SWINGS}[field]
             if not isinstance(setting, str) or setting not in allowed:
