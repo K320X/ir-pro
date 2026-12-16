@@ -147,6 +147,24 @@ class ControlledStateManagerTests(unittest.IsolatedAsyncioTestCase):
         get_function(model)["signal_refs"] = {"press": REF}
         await self.manager.async_save_model(model, 0)
 
+    async def test_uncommitted_recapture_keeps_the_saved_state_and_original_signal(self):
+        await self.prepare()
+        original = deepcopy(self.manager.model)
+        original_signal = deepcopy(self.manager.signals[REF])
+        revision = self.manager.revision
+        self.hass.services.calls.clear()
+        pending = await self.manager.async_learn(SOURCE, DEVICE, FUNCTION, "press")
+        # Cancelling the dialog after reception does not call save_model.
+        restored = self.manager_class(self.hass, self.entry)
+        await restored.async_load()
+        self.assertEqual(restored.revision, revision)
+        self.assertEqual(restored.model, original)
+        self.assertEqual(restored.signals[REF], original_signal)
+        self.assertNotEqual(restored.signals[pending["signal_ref"]]["command"], original_signal["command"])
+        self.assertEqual(get_function(restored.model)["signal_refs"]["press"], REF)
+        self.assertEqual([(service, data.get("num_repeats")) for _, service, data, *_ in self.hass.services.calls],
+                         [("learn_command", None), ("send_command", 0)])
+
     async def test_scoped_send_ignores_position_and_preserves_estimated_lamas(self):
         await self.prepare()
         revision = self.manager.revision

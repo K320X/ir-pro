@@ -52,7 +52,9 @@ IR Pro lets you set **16–30 °C** in Heat, Cool and Auto. Dry and Fan have no 
 2. Select **Learn state**. The suggested state name is editable.
 3. For an on state, start with the original remote off, point it at the Broadlink and press **On** with the intended settings. For the off state, press **Off**. A temperature or fan key may omit the instruction to turn the appliance on.
 4. Save when the signal arrives. Testing it is optional.
-5. Find the saved state and its real `button` entity in the table. Copy its entity ID for an automation or script.
+5. New states appear at the top of the table next to their `button` entities. Copy an entity ID for an automation or script.
+
+Each combination has one active recording. **Relearn signal** replaces it when you save. Cancel after reception to keep the previous signal and entity.
 
 <img src="docs/images/state-learning-en.jpg" alt="Learn state dialog with an editable suggested name, the entity to be created and an active listening indicator" width="720">
 

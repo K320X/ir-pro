@@ -182,6 +182,27 @@ vm.runInContext('deleteAllSavedStates(d)',bulkContext);
 assert.deepEqual(Array.from(bulkDialog.buttons,button=>button.label),['Cancelar','Eliminar estados']);assert.equal(bulkCalls.length,0);assert.equal(JSON.stringify(bulkContext.model),bulkBefore);
 assert.match(bulkDialog.body,/class="warning" role="alert"/);assert.match(bulkDialog.body,/⚠/);assert.match(bulkDialog.body,/Eliminación definitiva/);assert.match(bulkDialog.body,/automatizaciones, scripts y paneles/);assert.match(bulkDialog.body,/no se puede deshacer/);assert.equal(bulkDialog.buttons[0].run,undefined);
 const tableWithBulk=vm.runInContext('stateTable(d,null)',bulkContext);assert.match(tableWithBulk,/<\/table>.*data-delete-all-states/s);
+// New states are appended. Repeated renders must not reverse the stored list
+// or move copy/selection actions to a different entity, even without dates.
+const tableStates=[
+  {id:'old',name:'Apagado',entity:'button.off',settings:{power:false}},
+  {id:'heat',name:'Calor',entity:'button.heat',createdAt:'2026-01-01T10:00:00Z'},
+  {id:'cool',name:'Frío',entity:'button.cool',createdAt:'2026-01-01T10:00:00Z'}
+];
+bulkContext.tableDevice={savedStates:Object.freeze(tableStates)};
+for(const isAdmin of [true,false]){
+  bulkContext.isAdmin=isAdmin;
+  const html=vm.runInContext('stateTable(tableDevice,tableDevice.savedStates[1])',bulkContext);
+  const rows=Array.from(html.matchAll(/<tr[^>]*>.*?<\/tr>/g),match=>match[0]).slice(1);
+  assert.equal(rows.length,3);
+  for(const [index,id] of ['cool','heat','old'].entries()){
+    const row=rows[index];
+    assert.ok(row.includes('data-view-saved-state="'+id+'"'));
+    assert.ok(row.includes('data-copy-state-entity="'+id+'"'));
+    assert.ok(row.includes('<code>'+tableStates[2-index].entity+'</code>'));
+    assert.equal(row.includes('aria-current="true"'),id==='heat');
+  }
+}
 bulkContext.isAdmin=false;assert.ok(!vm.runInContext('stateTable(d,null)',bulkContext).includes('data-delete-all-states'));bulkContext.isAdmin=true;
 const deleting=bulkDialog.buttons[1].run();assert.equal(JSON.stringify(bulkContext.model),bulkBefore);assert.equal(bulkCalls.length,0);
 bulkContext.revision=11;await queuedRequest();await deleting;

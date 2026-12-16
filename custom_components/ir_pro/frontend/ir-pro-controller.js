@@ -516,7 +516,8 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
       '</div>'+(!ready&&fields.length?'<p class="small muted state-capture-hint">'+h(record?'La entidad se conserva. Aprende una señal para volver a utilizar este estado.':!fields.includes('power')?'Prepara estos ajustes en el mando original y aprende la señal que los envía.':d.state.power?'Prepara estos mismos ajustes en el mando original y aprende la señal para guardar este estado.':'Aprende la señal de apagar del mando original.')+'</p>':'')+stateTable(d,record)+'</section>';
   }
   function stateTable(d,current) {
-    const records=d.savedStates||[];if(!records.length)return '';
+    if(!d.savedStates?.length)return '';
+    const records=d.savedStates.slice().reverse();
     return ("<table class=\"state-table\""+attr("aria-label","Estados y entidades")+"><thead><tr><th scope=\"col\">"+h("Estado")+"</th><th scope=\"col\">"+h("Entidad")+"</th></tr></thead><tbody>")+records.map(record=>{
       const active=record.id===current?.id,label=record.name||configurationLabel(record.settings,recordStateFields(record));
       return '<tr'+(active?' class="is-current"':'')+'><td><button type="button" class="state-table-select" data-view-saved-state="'+esc(record.id)+'"'+(active?' aria-current="true"':'')+attr('aria-label','Ver estado {name}',{name:label})+'>'+esc(label)+'</button></td><td><div class="state-table-entity"><code>'+esc(record.entity)+'</code><button type="button" class="icon-btn state-copy" data-copy-state-entity="'+esc(record.id)+'"'+attr('aria-label','Copiar entidad {entity}',{entity:record.entity})+attr('title','Copiar entidad')+'>'+glyph('copy')+'</button></div></td></tr>';

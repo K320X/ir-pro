@@ -52,7 +52,9 @@ En Calor, Frío y Automático puedes elegir entre **16 y 30 °C**. Deshumidifica
 2. Pulsa **Aprender estado**. El nombre sugerido se puede modificar.
 3. Para grabar un estado de encendido, empieza con el mando original apagado, apunta al Broadlink y pulsa **Encender** con los ajustes previstos. Para el estado apagado, pulsa **Apagar**. Una tecla de temperatura o ventilador puede no incluir la orden de encendido.
 4. Guarda cuando llegue la señal. Probarla es opcional.
-5. El estado aparece en la tabla junto con su entidad real de tipo `button`. Copia su identificador para utilizarlo en automatizaciones o scripts.
+5. Los estados nuevos aparecen al principio de la tabla junto a su entidad de tipo `button`. Copia el identificador de la entidad para utilizarlo en automatizaciones o scripts.
+
+Cada combinación tiene una señal activa. Al pulsar **Reaprender señal**, la nueva grabación sustituye a la anterior cuando pulsas **Guardar señal**. Si pulsas **Cancelar** después de recibirla, conservas la señal anterior y su entidad.
 
 <img src="images/state-learning-en.jpg" alt="Ventana de aprendizaje con nombre del estado editable, entidad que se creará e indicador de escucha activa" width="720">
 
