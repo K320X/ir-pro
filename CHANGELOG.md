@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.0
+
+- Add 27 AC capture profiles for new remotes, bringing the guide to 38 including submodels and repeated transmissions. See the [compatibility table](https://github.com/K320X/ir-pro/blob/v1.4.0/docs/protocols.md) for supported formats, ranges, modes and fan speeds.
+- Distinguish combined vane settings from separate swing keys. For supported Hisense/Kelon and Whirlpool power keys, expose one Toggle power button and an adjustment button for each supported combination.
+- Preserve existing remotes, learned signals and automation IDs. No new dependencies or manual migration.
+- Check calibration samples, generated commands, duplication and registration in software. Verify your actual unit before automating it.
+
 ## 1.3.0
 
 - Add optional guided setup for new air conditioners. Match specific packet formats across ten AC families, review an editable remote and keep unconfirmed controls pending.

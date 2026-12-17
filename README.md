@@ -48,7 +48,7 @@ The interface follows the Home Assistant user's language: **English and Spanish*
 
 Open **Add device**, select either AC icon and check **Set up with the original remote**. Choose the actual modes, temperature limits, speeds and vane positions. Aim only for each final key press. Review the proposed layout, independent actions and number of complete states before creating the remote. Existing remotes keep their settings and entity IDs.
 
-The [profile table](docs/protocols.md) covers specific LG, Gree, Midea, Haier, AUX/Electra, Daikin, Mitsubishi Electric, TCL, Panasonic and Samsung formats. Model compatibility depends on captured packets. Additional keys that cannot be isolated stay pending. Test the actual appliance before using automations.
+The [profile table](docs/protocols.md) lists 38 capture profiles, including submodels and repeated signals. The guide recognizes specific LG, Gree, Midea, Haier, AUX/Electra, Daikin, Mitsubishi Electric, TCL, Panasonic, Samsung, Mitsubishi Heavy, Fujitsu/General, Toshiba, Carrier, Hisense/Kelon, Whirlpool, Hitachi, Sharp, Kelvinator and Coolix formats. Compatible Electrolux YAL1F packets use the Gree profile. Additional keys that cannot be isolated stay pending. Test the actual appliance before using automations.
 
 IR Pro verifies Home Assistant registrations and availability after setup or duplication. **Check again** refreshes the counts without making a second copy.
 
@@ -72,7 +72,9 @@ With an active, verified AC profile, expand **States and entities** below **Curr
 
 <img src="docs/images/state-entities-en.png" alt="Six Heat settings at 26 °C with their Home Assistant button IDs, a search field and copy buttons" width="720">
 
-Each generated button sends one complete power-on command with the selected settings, even if the display already says On. For example, request Heat at 26 °C with Fan 3. After 30 minutes, check the room temperature sensor again and request 28 °C only if the room is still too cold. Use **Off** to stop. Dry and Fan have no target temperature. LG2 keeps swing and light separate. Other profiles can include swing in each state.
+With absolute power control, each generated button sends a complete power-on command with the selected settings, even if the display already says On. For example, request Heat at 26 °C with Fan 3. After 30 minutes, check the room temperature sensor again and request 28 °C only if the room is still too cold. Use **Off** to stop. Dry and Fan have no target temperature. LG2 keeps swing and light separate. Other profiles can include swing in each state.
+
+For the supported Hisense/Kelon and Whirlpool power keys, use **Adjust** to change settings without pressing power. The separate **Toggle power** button can turn the unit on or off. Check the actual power state before automating this button.
 
 Existing recordings keep their IDs and commands. A matching learned power button covers that combination. **Generated** entries come from the profile and require no individual recording. A remote with three 16–30 °C modes, two modes without a target and six fan choices has 282 on combinations and one off button. The guide checks a sample of commands. Test the modes and speeds you rely on with your actual unit.
 

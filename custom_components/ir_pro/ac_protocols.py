@@ -8,6 +8,7 @@ an off packet, guess a brand from a header or send a toggle as absolute power.
 from dataclasses import dataclass
 
 from .ac_packets import Wire, read_pulses
+from . import ac_extended as ext
 
 FANS = ("low", "medium", "high", "speed_4", "speed_5")
 MODES = ("cool", "heat", "auto", "dry", "fan")
@@ -39,7 +40,9 @@ class Variant:
         return result
 
 
+EXTENDED = ext.variants(Variant)
 VARIANTS = {
+    **EXTENDED,
     "gree64": Variant("Gree 64", Wire((9000, 4500), 620, 540, 1600, (4, 4), 19980, gree=True),
                       (16, 30), (1, 4, 0, 2, 3), (1, 2, 3), 0),
     "midea48": Variant("Midea 48", Wire((4480, 4480), 560, 560, 1680, (6, 6), 5600,
@@ -72,6 +75,8 @@ def _reverse(value):
 def _finish(key, frame):
     """Update only integrity bits. For decoding compare against the original."""
     b = bytearray(frame)
+    if key in EXTENDED:
+        return ext.finish(key, b)
     if key == "gree64":
         total = 10 + sum(v & 15 for v in b[:4]) + sum(v >> 4 for v in b[4:7])
         b[7] = (b[7] & 15) | ((total & 15) << 4)
@@ -95,6 +100,8 @@ def _finish(key, frame):
 
 
 def wire_for(key, action):
+    if action == "off" and key in ext.FUJITSU_OFF:
+        return ext.FUJITSU_OFF[key]
     if key == "samsung" and action not in ("on", "off"):
         return SAMSUNG_ADJUST
     return VARIANTS[key].wire
@@ -102,6 +109,8 @@ def wire_for(key, action):
 
 def _signature(key, b):
     """Exclude unrelated messages, auxiliary commands, timers and toggle variants."""
+    if key in EXTENDED:
+        return ext.signature(key, b)
     if key == "gree64":
         return b[0] & 7 <= 4 and b[3] == 0x50 and not (b[1] & 128 or b[2] & 16)
     if key == "midea48":
@@ -132,13 +141,20 @@ def _signature(key, b):
 
 def valid(key, b):
     return (len(b) == VARIANTS[key].wire.length or (key == "samsung" and len(b) == 14)
+            or key in ext.FUJITSU_OFF and len(b) == ext.FUJITSU_OFF[key].length
             ) and _signature(key, b) and _finish(key, b) == b
 
 
-def identify(code):
+def identify(code, *, off_for=None):
     """Accept only a single unambiguous layout with its own integrity check."""
     pulses = read_pulses(code)
     if not pulses:
+        return None
+    if off_for in ext.FUJITSU_OFF:
+        # Fujitsu shares the short OFF packet across several long layouts.
+        frame = ext.FUJITSU_OFF[off_for].decode(pulses)
+        if frame and valid(off_for, frame):
+            return off_for, frame
         return None
     matches = []
     for key, variant in VARIANTS.items():
@@ -155,6 +171,7 @@ def identify(code):
 # end, so Samsung's optional middle section cannot change the field offsets.
 # The vane values themselves are measured, never inferred from their order.
 _VANES = {
+    **ext.VANES,
     "gree64": ((0, 64, 0), (4, 15, 0)),
     "haier72": ((2, 192, 6),),
     "electra104": ((1, 7, 0),),
@@ -172,6 +189,8 @@ def vane(key, frame):
 
 
 def power(key, b):
+    if key in EXTENDED:
+        return ext.power(key, b)
     if key == "haier72":
         return bool(b[1] & 15)
     index, mask = {
@@ -188,7 +207,9 @@ def encode_state(key, template, action, mode, temp, fan, swing):
     value = VARIANTS[key].modes[MODES.index(mode)]
     degrees = int(temp)
     half = int(temp != degrees)
-    if key == "gree64":
+    if key in EXTENDED:
+        ext.patch(key, b, action, mode, value, temp, fan, swing)
+    elif key == "gree64":
         b[0] = (b[0] & 200) | value | (fan << 4)
         b[1] = (b[1] & 240) | (degrees - 16)
     elif key == "midea48":

@@ -1,10 +1,10 @@
-import {openGuide,guideActive,guideStatus,limitTarget} from './ir-pro-guided.js?v=1.3.0';
-import {icon} from './ir-pro-icons.js?v=1.3.0';
-import {importModel,exportModel,reconcileCanonical,independentStateEffect,linkedActionEffect,actionStateField,controlledStateFields,recordStateFields,projectState,scopedStateKey,stateRecordMatches,findSavedState} from './ir-pro-model.js?v=1.3.0';
-import {mountIconPickers} from './ir-pro-pickers.js?v=1.3.0';
-import {createModalScrollLock} from './ir-pro-modal-scroll.js?v=1.3.0';
-import {createControlEditor,controlNeedsState} from './ir-pro-editing.js?v=1.3.0';
-import {createI18n} from './ir-pro-i18n.js?v=1.3.0';
+import {openGuide,guideActive,guideStatus,limitTarget} from './ir-pro-guided.js?v=1.4.0';
+import {icon} from './ir-pro-icons.js?v=1.4.0';
+import {importModel,exportModel,reconcileCanonical,independentStateEffect,linkedActionEffect,actionStateField,controlledStateFields,recordStateFields,projectState,scopedStateKey,stateRecordMatches,findSavedState} from './ir-pro-model.js?v=1.4.0';
+import {mountIconPickers} from './ir-pro-pickers.js?v=1.4.0';
+import {createModalScrollLock} from './ir-pro-modal-scroll.js?v=1.4.0';
+import {createControlEditor,controlNeedsState} from './ir-pro-editing.js?v=1.4.0';
+import {createI18n} from './ir-pro-i18n.js?v=1.4.0';
 export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n('es')) {
   const scope=root.getRootNode(),lifecycle=new AbortController();
   let disposed=false,catalog=initial.catalog||[],revision=initial.revision||0,saveQueue=Promise.resolve(true),saveFailed=false,actionError='',signalBusy=false,independentSending=false,operation=0,pendingSaves=0,unsubscribe=null,lastAmbientSnapshot='',deferredEnvelope=null,scrollGeneration=0,inputGeneration=0,lastRenderedRoute='';
@@ -422,8 +422,13 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
   entityModal.addEventListener('close',()=>queueMicrotask(flushDeferredEnvelope));
   entityModal.addEventListener('cancel',event=>event.stopPropagation());
   const currentMode = state => modes.find(m=>m.value===state.mode) || modes[0];
-  const temperatureAvailable = d => d.limits?!!d.limits[d.state.mode].step:!['dry','fan'].includes(d.state.mode);
-  const stateText = d => configurationLabel(d.state,controlledStateFields(d).filter(field=>field!=='power'));
+  const temperatureAvailable = d => {
+    const cap=d.guide?.capabilities?.[d.state.mode];
+    if(cap&&guideActive(d))return !!cap.step;
+    return d.limits?!!d.limits[d.state.mode].step:!['dry','fan'].includes(d.state.mode);
+  };
+  const stateText = d => configurationLabel(d.state,controlledStateFields(d).filter(field=>
+    field!=='power'&&(field!=='temperature'||temperatureAvailable(d))));
   function displayAccent(value) {return /^#[0-9a-f]{6}$/i.test(value||'')&&value.toLowerCase()!=='#b9c9b0'?value:'#f4f6f8';}
   function refreshAmbientReadings() {
     if(disposed)return;
@@ -547,6 +552,11 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     const input=$('[data-state-search]',list),range=$('[data-state-range]',list),pages=$('.state-pages',list);
     const previous=$('[data-state-back]',list),next=$('[data-state-next]',list),table=$('table',list);
     const linked=d.guide?.fields||['power','mode','temperature','fan'],size=10;
+    const presetName=(row,fields)=>{
+      if(row.intent==='toggle')return t('Alternar encendido');
+      if(row.intent==='adjust')return t('Ajuste')+' · '+configurationLabel(row.settings,fields.filter(f=>f!=='power'));
+      return configurationLabel(row.settings,fields);
+    };
     const manual=(d.savedStates||[]).slice().reverse();
     const state=openStateList?.id===d.id?openStateList:{id:d.id,query:'',index:0};
     if(state.count!==d.guide?.generatedCount){delete state.rows;state.count=d.guide?.generatedCount;}
@@ -560,7 +570,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
         return terms.every(token=>/^\d+$/.test(token)?text.split(' ').includes(token):text.includes(token));
       });
       const current=manual.find(item=>item.id===viewedSavedStateId)||savedStateFor(d)||
-        generated.find(item=>stateRecordMatches(item,d.state,item.controlled_fields));
+        generated.find(item=>item.intent!=='toggle'&&stateRecordMatches(item,d.state,item.controlled_fields));
       if(loaded||generated.length)state.index=Math.min(state.index,Math.max(0,Math.ceil(rows.length/size)-1));
       const start=state.index*size;
       $('tbody',table).innerHTML=stateTable(d,current,rows.slice(start,start+size));
@@ -576,8 +586,8 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
         const result=await api.call('state_entities',{device_id:d.id});
         if(disposed||!list.isConnected||!list.open)return;
         generated=result.rows.map(row=>{
-          const fields=row.settings.power?linked:['power'];
-          return {...row,generated:true,controlled_fields:fields,name:configurationLabel(row.settings,fields)};
+          const fields=row.settings.power?linked.filter(f=>f!=='temperature'||row.settings.temperature!=null):['power'];
+          return {...row,generated:true,controlled_fields:fields,name:presetName(row,fields)};
         });
         state.rows=generated;
         loaded=generated.length===d.guide.generatedCount;
@@ -596,7 +606,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
       if(!loaded)void load();
     };
     list.addEventListener('ir-language',()=>{
-      for(const row of generated)row.name=configurationLabel(row.settings,row.controlled_fields);
+      for(const row of generated)row.name=presetName(row,row.controlled_fields);
       draw();
     });
     list.addEventListener('toggle',()=>{
@@ -620,9 +630,10 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
       if(!item)return;
       event.stopPropagation();
       if(button.dataset.copyStateEntity){void copyStateEntity(item.entity);return;}
+      if(item.intent==='toggle'){toast('Esta tecla alterna el encendido. Los ajustes se envían sin cambiarlo.');return;}
       if(pendingSaves||saveFailed||signalBusy)return;
       viewedSavedStateId=null;
-      Object.assign(d.state,item.settings);
+      Object.assign(d.state,item.settings,item.intent==='adjust'?{power:d.state.power}:{});
       render();
     });
     if(openStateList===state){list.open=true;show();}
@@ -828,6 +839,9 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     const state=copy(d.state),fields=controlledStateFields(d,state),sourceId=emitterFor(d.id)?.sourceId;
     if(!fields.length){toast('Todos los ajustes se controlan por separado. No hay una señal de ajustes del mando que enviar.');return false;}
     const guided=d.guide&&guideActive(d),action=state.power?'adjust':'off';
+    if(guided&&d.guide.togglePower&&!state.power){
+      toast('Esta tecla alterna el encendido. Los ajustes se envían sin cambiarlo.');return false;
+    }
     if(!guided&&((d.guide&&action==='adjust')||!savedStateFor(d,state,fields)?.signal)){toast('Sin señal. Aprende primero estos ajustes del mando.');return false;}
     independentSending=true;
     try{return await queuePhysical(async()=>{
@@ -906,7 +920,8 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     else if(b.group==='swing') choices=swingChoices(b).map(option=>({...option,action:'set_swing',selected:swingValue(d.state)===option.value}));
     else choices=(b.children || []).map(child=>typeof child==='string'?({value:'',action:child,name:actionOptions.find(v=>v.value===child)?.name || 'Función',icon:({power_on:'power',power_off:'power-off',temp_up:'plus',temp_down:'minus',swing:'swing'})[child] || 'remote'}):child);
     if(!independent&&d.guide?.config?.modes&&guideActive(d)){
-      if(b.group==='mode')choices=choices.filter(v=>d.guide.config.modes.includes(v.value));
+      if(b.group==='mode')choices=choices.filter(v=>d.guide.config.modes.includes(v.value)&&
+        (!d.guide.capabilities||d.guide.capabilities[v.value]));
       const cap=d.guide.capabilities?.[d.state.mode];
       if(b.group==='fan'&&cap)choices=choices.filter(v=>cap.fans.includes(v.value));
     }

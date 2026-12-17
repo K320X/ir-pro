@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 
 def read_pulses(code):
-    if not isinstance(code, str) or not 100 <= len(code) <= 4096:
+    if not isinstance(code, str) or not 88 <= len(code) <= 4096:
         return None
     try:
         packet = b64decode(code, validate=True)
@@ -67,14 +67,16 @@ class Wire:
     msb: bool = False
     mirror: str = ""
     gree: bool = False
+    header_once: bool = False
 
     @property
     def length(self):
         return self.sizes[0] if self.mirror else sum(self.sizes)
 
     def decode(self, pulses):
-        expected = (len(self.preamble) + (len(self.header) + 2) * len(self.sizes)
-                    + 16 * sum(self.sizes) + (4 if self.gree else 0) - 1)
+        expected = len(self.preamble) + 16 * sum(self.sizes) - 1
+        expected += sum(len(self._prefix(i)) + 2 + (6 if self._footer(i) else 0)
+                        for i in range(len(self.sizes)))
         if not pulses or len(pulses) != expected:
             return None
         index = 0
@@ -91,9 +93,9 @@ class Wire:
             return None
         data = bytearray()
         for part, size in enumerate(self.sizes):
-            if part and not match((self.gap,)):
+            if part and not match((self._gap(part),)):
                 return None
-            if (not self.gree or not part) and not match(self.header):
+            if not match(self._prefix(part)):
                 return None
             for _ in range(size):
                 value = 0
@@ -107,7 +109,7 @@ class Wire:
                     elif not _close(space, self.zero):
                         return None
                 data.append(value)
-            if self.gree and part == 0 and not match(
+            if self._footer(part) and not match(
                     (self.mark, self.zero, self.mark, self.one, self.mark, self.zero)):
                 return None
             if not match((self.mark,)):
@@ -122,6 +124,18 @@ class Wire:
     def _repeat(self, data):
         return bytes(b ^ 255 for b in data) if self.mirror == "inverse" else data
 
+    def _prefix(self, part):
+        if (self.header_once and part) or (self.gree and part % 2):
+            return ()
+        return self.header
+
+    def _footer(self, part):
+        return self.gree and not part % 2
+
+    def _gap(self, part):
+        # Kelvinator joins two Gree-style pairs with twice the usual gap.
+        return self.gap * 2 if self.gree and part == 2 else self.gap
+
     def encode(self, data):
         if len(data) != self.length:
             raise ValueError("Wrong AC packet length")
@@ -131,15 +145,14 @@ class Wire:
         start = 0
         for part, size in enumerate(self.sizes):
             if part:
-                pulses.append(self.gap)
-            if not self.gree or not part:
-                pulses.extend(self.header)
+                pulses.append(self._gap(part))
+            pulses.extend(self._prefix(part))
             for value in data[start:start+size]:
                 for bit in range(8):
                     high = value & (1 << (7 - bit if self.msb else bit))
                     pulses.extend((self.mark, self.one if high else self.zero))
             start += size
-            if self.gree and part == 0:
+            if self._footer(part):
                 pulses.extend((self.mark, self.zero, self.mark, self.one, self.mark, self.zero))
             pulses.append(self.mark)
         return write_pulses(pulses)

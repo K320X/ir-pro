@@ -16,6 +16,7 @@ d.guide={enabled:true,config,protocol:'lg2',fields,samples:[]};
 d.limits=structuredClone(config.limits);
 assert.equal(guideActive(d),true);
 assert.equal(guideStatus(d),'Protocolo LG');
+assert.equal(guideStatus({...d,state:{...state,power:false},guide:{...d.guide,protocol:'whirlpool191',togglePower:true}}),'Alternar encendido');
 fan.sendMode='independent';
 assert.equal(guideActive(d),false);
 assert.equal(guideStatus(d),'');

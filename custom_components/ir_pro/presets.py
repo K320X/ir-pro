@@ -4,6 +4,7 @@ import re
 import unicodedata
 
 from . import ac_profiles, guided, protocol_lg as lg
+from .ac_extended import TOGGLE_POWER
 from .studio import active_controlled_fields, record_configuration_key, scoped_configuration_key
 
 _MODES = {
@@ -77,8 +78,9 @@ def buttons(emitter, device, language, registered):
     studio = device.get("studio", {})
     if not active(studio):
         return
+    toggles = studio["guide"]["protocol"] in TOGGLE_POWER
     captured = {record_configuration_key(row) for row in studio["savedStates"]
-                if row.get("intent", "on") == "on" and row.get("signal")}
+                if row.get("intent", "on") == ("adjust" if toggles else "on") and row.get("signal")}
     prefix = entity_slug(emitter["name"] + " " + device["name"])[:160].rstrip("_") or "ir_pro"
     for settings in _targets(studio):
         # Dry and fan ignore the prepared temperature when comparing saved states.
@@ -86,14 +88,20 @@ def buttons(emitter, device, language, registered):
         suffix = ":".join(str(settings.get(k, "-")) for k in ("mode", "temperature", "fan"))
         if "swing" in settings:
             suffix += ":" + settings["swing"]
-        key = f"preset:{device['id']}:{suffix}"
+        intent = ("adjust" if settings["power"] else "toggle") if toggles else ""
+        key = f"preset:{device['id']}:{intent + ':' if intent else ''}{suffix}"
         # Never withdraw an automation already in use when a user explicitly
         # adds a separate learned command after the guide was activated.
         if key not in registered and scoped_configuration_key(
                 {**studio["state"], **settings}, fields, extended=True) in captured:
             continue
         name, icon = _label(settings, language == "es")
+        if intent == "toggle":
+            name, icon = ("Alternar encendido" if language == "es" else "Toggle power"), "power"
+        elif intent == "adjust":
+            name = ("Ajuste" if language == "es" else "Adjust") + name[name.index(" · "):]
         yield {
+            **({"intent": intent} if intent else {}),
             "key": key, "type": "button",
             "device_id": device["id"], "name": name, "icon": icon,
             "entity": f"button.{prefix}_{entity_slug(name)}", "settings": settings,

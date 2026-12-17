@@ -1,6 +1,9 @@
 // Source-language keys are deliberately independent of saved remote names.
 // Only UI labels reference this catalogue; IR values and entity IDs stay stable.
 const english = {
+  'Alternar encendido':'Toggle power',
+  'Esta tecla alterna el encendido. Los ajustes se envían sin cambiarlo.':'This key toggles power. Adjustments are sent without changing power.',
+  'Modo, temperatura y ventilador forman el ajuste.':'Mode, temperature and fan speed make up the setting.',
   'Mando creado sin señales compatibles. Aprende un estado para registrar su entidad.':'Remote created without compatible signals. Learn a state to register its entity.',
   'Selecciona Frío o Calor y un paso de temperatura para comparar encendido y ajuste.':'Choose Cool or Heat and a temperature step to compare power on and adjustment.',
   '1 velocidad':'1 speed',
@@ -27,6 +30,7 @@ const english = {
   '{count} velocidades':'{count} speeds',
   'Protocolo detectado · {name}':'Detected protocol · {name}',
   '{states} estados · {independent} acciones independientes':'{states} states · {independent} independent actions',
+  '{count} ajustes · 1 tecla de encendido · {independent} acciones independientes':'{count} adjustments · 1 power key · {independent} independent actions',
   'El mando envía la oscilación junto con el resto de ajustes.':'The remote sends swing with the other settings.',
   'La oscilación se envía por separado.':'Swing is sent separately.',
   'Encendido, modo, temperatura y ventilador forman el estado.':'Power, mode, temperature and fan form the state.',

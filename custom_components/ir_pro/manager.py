@@ -15,7 +15,7 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN, EMPTY_MODEL, LEARN_TIMEOUT, STORAGE_KEY, STORAGE_VERSION, VERSION
-from . import ac_profiles, ac_protocols, duplication, guided, presets, setup_guide
+from . import ac_extended, ac_profiles, ac_protocols, duplication, guided, presets, setup_guide
 from .errors import IRProError
 from .localization import normalize_language
 from .validation import ENTITY, signal_is_learned, validate_model
@@ -158,6 +158,8 @@ class IRProManager:
                     if "calibration" in profile:
                         profile.pop("calibration")
                         profile["label"] = ac_protocols.VARIANTS[profile["protocol"]].name
+                        if profile["protocol"] in ac_extended.TOGGLE_POWER:
+                            profile["togglePower"] = True
                         profile["capabilities"] = ac_profiles.capabilities(profile, device["studio"]["limits"])
                     profile["generatedCount"] = self._preset_counts.get(device["id"], 0)
                     samples = guided.build_plan(profile["config"], profile["fields"])
@@ -247,7 +249,8 @@ class IRProManager:
                 continue
             entity_id = self.registry.async_get_entity_id("button", DOMAIN, key)
             if entity_id:
-                rows.append({"id": key, "entity": entity_id, "settings": dict(preset["settings"])})
+                rows.append({"id": key, "entity": entity_id, "settings": dict(preset["settings"]),
+                             **({"intent": preset["intent"]} if "intent" in preset else {})})
         return {"rows": rows, "revision": self.revision}
 
     def find_function(self, key: str):
@@ -867,12 +870,22 @@ class IRProManager:
             return self.envelope()
 
     async def _press_preset(self, emitter, device, preset):
-        """One absolute power command, regardless of our last estimated state."""
+        """Only explicit toggle buttons may change power on toggle-only units."""
         studio, settings = device["studio"], preset["settings"]
-        action = "on" if settings["power"] else "off"
+        if preset.get("intent") == "adjust":
+            settings = {**settings, "power": studio["state"]["power"]}
+            action = "adjust"
+        elif preset.get("intent") == "toggle":
+            settings = {"power": not studio["state"]["power"]}
+            action = "on" if settings["power"] else "off"
+        else:
+            action = "on" if settings["power"] else "off"
         if not presets.active(studio):
             raise IRProError("invalid_signal", "La función ya no está disponible.")
-        command = guided.resolve(studio["guide"], {**studio["state"], **settings}, action, studio["limits"])
+        target_state = {**studio["state"], **settings}
+        if action == "adjust":
+            target_state["power"] = True  # encode the adjustment, never a power key
+        command = guided.resolve(studio["guide"], target_state, action, studio["limits"])
         if not command:
             raise IRProError("invalid_signal", "La función ya no está disponible.")
         source, device_id = emitter["sourceId"], device["id"]
@@ -886,6 +899,9 @@ class IRProManager:
                     and current[1]["studio"].get("guide") == studio["guide"]):
                 model = deepcopy(self.model)
                 target = next(d for e in model["emitters"] for d in e["devices"] if d["id"] == device_id)
+                # Another operation may have changed power during the send.
+                if preset.get("intent") == "adjust":
+                    settings = {k: v for k, v in settings.items() if k != "power"}
                 target["studio"]["state"].update(settings)
                 await self._write(model, self.signals, self.revision + 1)
                 self.model, self.revision = model, self.revision + 1

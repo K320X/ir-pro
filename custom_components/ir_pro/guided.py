@@ -6,7 +6,7 @@ import re
 from uuid import uuid4
 
 from .errors import IRProError
-from . import ac_profiles, ac_protocols, protocol_lg as lg
+from . import ac_extended, ac_profiles, ac_protocols, protocol_lg as lg
 
 CLIMATE = ["power", "mode", "temperature", "fan"]
 
@@ -202,7 +202,8 @@ def restore_profile(profile):
     clean = {**make_profile(config, fields, refs, profile), "enabled": profile["enabled"]}
     if clean["protocol"] in ac_protocols.VARIANTS:
         clean["calibration"] = profile.get("calibration")
-        if (fields != CLIMATE + (["swing"] if ac_profiles.swings(config) and not config["toggle"] else [])
+        separate = config["toggle"] or clean["protocol"] in (*ac_extended.TOSHIBA, "lg28")
+        if (fields != CLIMATE + (["swing"] if ac_profiles.swings(config) and not separate else [])
                 or not ac_profiles.valid_profile(clean)):
             invalid()
     return clean

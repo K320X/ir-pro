@@ -4,6 +4,7 @@ from copy import deepcopy
 from uuid import uuid4
 
 from . import ac_packets, ac_profiles, ac_protocols as ac, guided, presets, protocol_lg as lg
+from . import ac_extended as ext
 
 EXTRAS = {
     "light": ("Luz", "Light", "light"),
@@ -40,6 +41,13 @@ def _auxiliary(code):
     packet = ac.VARIANTS["midea48"].wire.decode(pulses)
     if packet and packet.hex() in ("a208ffffff75", "a209ffffff74", "a202ffffff7e"):
         return ("midea", packet)
+    for key in ext.COOLIX:
+        packet = ac.VARIANTS[key].wire.decode(pulses)
+        if (packet and packet[::2].hex() in ("b2e003", "b5f5a2", "b5f5a5")
+                and ac._finish(key, packet) == packet):
+            return ("coolix", packet)
+    if ac.VARIANTS["lg28"].wire.decode(pulses) == bytes.fromhex("088c00a6"):
+        return ("lg28", 0x88c00a6)
     # A short NEC command with complementary bytes, repeated with a different
     # temperature. Never use a matching pair of long AC frames as a shortcut.
     packet = ac_packets.Wire((9000, 4500), 560, 560, 1690, (4,)).decode(pulses)
@@ -48,12 +56,56 @@ def _auxiliary(code):
     return None
 
 
-def _same_toggle(key, codes):
+def _same_toggle(key, codes, on=None):
+    if len(codes) != 2:
+        return False
     if key == "lg2":
         return all(lg.decode(code) == 0x8810001 for code in codes)
     if key == "midea48":
         raw = [ac.VARIANTS[key].wire.decode(ac_packets.read_pulses(c)) for c in codes]
         return bool(raw[0] and raw[0] == raw[1] and raw[0].hex() in ("a201ffffff7c", "a202ffffff7e"))
+    if key in ext.COOLIX or key == "lg28":
+        expected = bytes.fromhex("08810001" if key == "lg28" else "b24d6b94e01f")
+        return all(ac.VARIANTS[key].wire.decode(ac_packets.read_pulses(c)) == expected for c in codes)
+    if key in ext.FUJITSU_OFF:
+        expected = on[:5] + (b"\x6d" if key == "fujitsu120" else b"\x6d\x92")
+        return all(ext.FUJITSU_OFF[key].decode(ac_packets.read_pulses(c)) == expected for c in codes)
+    if key in ext.TOSHIBA:
+        return _toshiba_swing(key, codes, on, (4, 4))
+    return False
+
+
+def _toshiba_swing(key, codes, on, values):
+    wire = ac_packets.Wire((4400, 4300), 580, 490, 1600, (7,), msb=True)
+    if key == "toshiba72_repeat":
+        wire = ac_packets.Wire((4400, 4300), 580, 490, 1600, (7, 7), 7400, msb=True, mirror="same")
+    for code, value in zip(codes, values, strict=True):
+        packet = wire.decode(ac_packets.read_pulses(code))
+        if not packet or packet[:6] != bytes([242, 13, on[2]-2, on[3]+2, 33, value]):
+            return False
+        if ac._finish(key, packet) != packet:
+            return False
+    return True
+
+
+def _separate_swing(key, on, config, plan, slots, base):
+    if not slots:
+        return False
+    codes = [base[i] for i in slots]
+    if config["toggle"]:
+        return _same_toggle(key, codes, on)
+    if key in ext.TOSHIBA and not config["positions"]:
+        return _toshiba_swing(key, codes, on, [1 if plan[i]["state"]["swing"] == "auto" else 2 for i in slots])
+    if key == "lg28":
+        for i in slots:
+            swing = plan[i]["state"]["swing"]
+            n = {"auto": 20, "off": 21}.get(swing)
+            if n is None:
+                n = 3 + int(swing[-1])
+            frame = ac.VARIANTS[key].wire.decode(ac_packets.read_pulses(base[i]))
+            if not frame or int.from_bytes(frame, "big") >> 4 != (0x881300 | n):
+                return False
+        return True
     return False
 
 
@@ -72,13 +124,19 @@ async def inspect(hass, source, config, plan, refs, records):
         if config["toggle"] and not _same_toggle("lg2", [base[i] for i in slots]):
             result["blocked"].extend(i+1 for i in slots)
     else:
-        grouped = [i for i in range(size) if not config["toggle"] or i not in slots]
-        frames = [ac.identify(base[i]) for i in grouped]
-        match = ac_profiles.calibrate(config, [plan[i] for i in grouped], frames)
-        if match and (not config["toggle"] or match["protocol"] == "midea48" and
-                      _same_toggle("midea48", [base[i] for i in slots])):
+        first = ac.identify(base[0])
+        separate = bool(first and _separate_swing(*first, config, plan, slots, base))
+        grouped = [i for i in range(size) if not separate or i not in slots]
+        frames = [ac.identify(base[i], off_for=first[0] if first and i == size-1 else None) for i in grouped]
+        # A single physical swing key can still transmit two different full
+        # states. Only treat it as a toggle if both standalone packets match.
+        combined = bool(slots and not separate)
+        candidate = {**config, "toggle": False} if combined else config
+        match = ac_profiles.calibrate(candidate, [plan[i] for i in grouped], frames)
+        if match:
+            config = candidate
             result = {**match, "blocked": []}
-            if slots and not config["toggle"]:
+            if combined:
                 fields = guided.CLIMATE + ["swing"]
         else:
             # Unknown or conflicting samples: do not infer an independent
@@ -88,7 +146,7 @@ async def inspect(hass, source, config, plan, refs, records):
             for i, frame in zip(grouped, frames, strict=True):
                 if frame or lg.decode(base[i]) is not None:
                     result["blocked"].append(i+1)
-            if base[0] and base[0] == base[-1]:
+            if (first and first[0] in ext.TOGGLE_POWER) or (base[0] and base[0] == base[-1]):
                 result["blocked"].extend((1, size))
     result["blocked"] = sorted(set(result["blocked"]))
     profile = guided.make_profile(config, fields, refs[:size], result)
@@ -208,7 +266,7 @@ def preview(emitter, device, language, extras, blocked):
     states = generated + len(studio["savedStates"])
     capabilities = ac_profiles.capabilities(profile, studio["limits"]) if variant else {}
     return {"protocol": key, "label": variant.name if variant else "LG2" if key == "lg2" else "",
-            "blocked": blocked, "rows": rows, "states": states,
+            "blocked": blocked, "rows": rows, "states": states, "togglePower": key in ext.TOGGLE_POWER,
             "capabilities": capabilities, "fields": profile["fields"],
             "independent": len(device["functions"]) - len(studio["savedStates"]),
             "pending": [name for name, ref in extras.items() if not ref]}

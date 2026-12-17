@@ -288,7 +288,8 @@ for(const mode of ['heat','cool','auto','dry','fan']){
  const h=genericSendHarness(),d=h.device();
  Object.assign(d.state,{mode,temperature:18});
  const previous=h.capture();
- vm.runInContext(source.split('\n').find(line=>line.trimStart().startsWith('const temperatureAvailable ='))+'\n'+extract('commitState'),h.runtime);
+ const temperatureCheck=source.slice(source.indexOf('  const temperatureAvailable ='),source.indexOf('  const stateText ='));
+ vm.runInContext(temperatureCheck+'\n'+extract('commitState'),h.runtime);
  h.runtime.persist=async after=>{h.stats.persists++;return after();};
  const lower=()=>vm.runInContext('executeAction(d,d.rows[2].cells[0])',h.runtime);
  await lower();

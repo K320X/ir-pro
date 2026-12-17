@@ -60,8 +60,9 @@ def samples(key, config):
 
 class ProtocolTests(unittest.TestCase):
     def test_all_supported_layouts_roundtrip_every_exposed_preset(self):
-        self.assertEqual(set(SEEDS), set(ac.VARIANTS))
-        for key, variant in ac.VARIANTS.items():
+        self.assertEqual(set(SEEDS), set(ac.VARIANTS) - set(ac.EXTENDED))
+        for key in SEEDS:
+            variant = ac.VARIANTS[key]
             with self.subTest(key=key):
                 config, plan = setup.plan_for(old.options(positions=0, stop=False, continuous=False,
                                                          count=len(variant.speeds), automatic=variant.automatic is not None))

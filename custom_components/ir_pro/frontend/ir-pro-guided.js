@@ -1,4 +1,4 @@
-import {controlledStateFields} from './ir-pro-model.js?v=1.3.0';
+import {controlledStateFields} from './ir-pro-model.js?v=1.4.0';
 
 const fanNames=['low','medium','high','speed_4','speed_5'];
 function groups(d){
@@ -36,6 +36,7 @@ export function guideActive(d) {
 export function guideStatus(d) {
   if(!guideActive(d))return '';
   const {config,protocol}=d.guide,s=d.state;
+  if(!s.power&&d.guide.togglePower)return 'Alternar encendido';
   if(!s.power)return d.guide.samples?.some(step=>step.action==='off')?'Apagado aprendido':'';
   if(config.modes&&!config.modes.includes(s.mode))return '';
   const rule=d.limits[s.mode];
@@ -264,9 +265,12 @@ export function openGuide(ctx) {
         (cap.fans.includes('auto')?(count?' + ':'')+h('Automático'):'')+'</span></div>';
     }).join('');
     return '<div class="guide-summary setup-summary"><strong>'+h(review.label?'Protocolo detectado · {name}':'Aprendizaje parcial',{name:review.label})+'</strong>'+
-      '<p class="guide-count">'+h('{states} estados · {independent} acciones independientes',{states:review.states,independent:review.independent})+'</p>'+
+      '<p class="guide-count">'+(review.togglePower
+        ?h('{count} ajustes · 1 tecla de encendido · {independent} acciones independientes',{count:review.states-1,independent:review.independent})
+        :h('{states} estados · {independent} acciones independientes',{states:review.states,independent:review.independent}))+'</p>'+
       '<div class="setup-preview">'+cards+'</div>'+
-      (review.label?'<p>'+h(joint?'El mando envía la oscilación junto con el resto de ajustes.':hasSwing?'La oscilación se envía por separado.':'Encendido, modo, temperatura y ventilador forman el estado.')+'</p>':
+      (review.togglePower?'<p class="warning">'+h('Esta tecla alterna el encendido. Los ajustes se envían sin cambiarlo.')+'</p>':'')+
+      (review.label?'<p>'+h(joint?'El mando envía la oscilación junto con el resto de ajustes.':hasSwing?'La oscilación se envía por separado.':review.togglePower?'Modo, temperatura y ventilador forman el ajuste.':'Encendido, modo, temperatura y ventilador forman el estado.')+'</p>':
        '<p>'+h('Se guardarán solo las señales compatibles que has capturado. Podrás aprender más estados manualmente.')+'</p>')+
       (caps?'<div class="setup-caps small muted">'+caps+'</div>':'')+
       (pending?'<p>'+h('Pendiente de aprender')+' · '+pending+'</p>':'')+

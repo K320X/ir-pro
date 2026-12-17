@@ -55,7 +55,7 @@ En **Añadir dispositivo**, elige cualquiera de los dos iconos de aire acondicio
 
 <img src="images/setup-review-es.png" alt="Vista previa de un ejemplo de mando Gree con 245 estados y oscilación integrada" width="320">
 
-El ejemplo utiliza señales sintéticas. La [tabla de protocolos y límites](protocols.md) recoge variantes de LG, Gree, Midea, Haier, AUX/Electra, Daikin, Mitsubishi Electric, TCL, Panasonic y Samsung. Cada marca puede utilizar varios protocolos. Si las señales no coinciden, revisa el resultado parcial antes de guardarlo. La guía no genera combinaciones para protocolos desconocidos. Comprueba la respuesta física del equipo antes de usarlo en automatizaciones.
+El ejemplo utiliza señales sintéticas. La [tabla de protocolos y límites](protocols.md) recoge 38 perfiles de captura, incluidas variantes y señales repetidas. La guía identifica formatos concretos de LG, Gree, Midea, Haier, AUX/Electra, Daikin, Mitsubishi Electric, TCL, Panasonic, Samsung, Mitsubishi Heavy, Fujitsu/General, Toshiba, Carrier, Hisense/Kelon, Whirlpool, Hitachi, Sharp, Kelvinator y Coolix. Los Electrolux YAL1F compatibles usan el perfil Gree. Si las señales no coinciden, revisa el resultado parcial antes de guardarlo. La guía no genera combinaciones para protocolos desconocidos. Comprueba la respuesta física del equipo antes de usarlo en automatizaciones.
 
 ### Aprendizaje guiado de un mando LG existente
 
@@ -77,7 +77,9 @@ Con un perfil compatible activo y verificado, abre **Estados y entidades** debaj
 
 <img src="images/state-entities-es.png" alt="Seis opciones de calor a 26 °C con sus entidades de Home Assistant, el buscador y el icono para copiar" width="720">
 
-Cada botón generado envía una orden de encendido con todos los ajustes, incluso si la pantalla ya indica Encendido. Por ejemplo, pide Calor a 26 °C con ventilador 3. Pasados 30 minutos, comprueba de nuevo el sensor de temperatura ambiente y pide 28 °C solo si la habitación sigue fría. Usa **Apagado** para detener el equipo. Deshumidificar y Ventilación funcionan sin temperatura objetivo. En LG2, la oscilación y la luz se controlan por separado.
+En los perfiles con encendido directo, cada botón generado envía una orden de encendido con todos los ajustes, incluso si la pantalla ya indica Encendido. Por ejemplo, pide Calor a 26 °C con ventilador 3. Pasados 30 minutos, comprueba de nuevo el sensor de temperatura ambiente y pide 28 °C solo si la habitación sigue fría. Usa **Apagado** para detener el equipo. Deshumidificar y Ventilación funcionan sin temperatura objetivo. En LG2, la oscilación y la luz se controlan por separado.
+
+En los perfiles de Hisense/Kelon y Whirlpool con encendido alterno, la guía crea una entidad **Alternar encendido** y una de **Ajuste** para cada combinación compatible. Los ajustes se envían sin pulsar la tecla de encendido. Si el aparato está apagado, puede ignorarlos. Comprueba el encendido real con un sensor antes de automatizar la tecla que lo alterna. La pantalla del mando muestra una estimación.
 
 **Aprendido** identifica tus grabaciones. Conservan sus entidades y señales. Si ya hay una grabación de encendido para la misma combinación, se aprovecha ese botón. **Generado** identifica los botones que aporta el perfil sin grabarlos uno a uno. Con tres modos de 16 a 30 °C, dos sin temperatura y seis opciones de ventilador tendrás 282 combinaciones de encendido y un apagado. El aprendizaje guiado comprueba una muestra. Prueba en tu equipo los modos y velocidades que vayas a automatizar.
 
