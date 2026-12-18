@@ -184,6 +184,133 @@ class SetupTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.manager.async_setup_status(self.device))["disabled"], 1)
         self.assertEqual((await self.manager.async_setup_status(self.device))["ready"], 291)
 
+    async def test_mode_button_one_press_or_two_per_mode_and_no_fallback(self):
+        config = dict(old.options(), extras=["turbo", "eco"], dualExtras=["eco"],
+                      extraModes={"turbo": ["cool", "heat"], "eco": ["cool", "heat"]})
+        # Six distinct synthetic IR recordings, with no brand-specific decoding.
+        extra = [packets.write_pulses([400] * (151 + i*2)) for i in range(6)]
+        review = await self.collect(config, [lg.encode(x) for x in old.WORDS] + extra)
+        self.assertEqual(review["states"], 283)
+        self.assertEqual(len(review["modeKeys"]), 4)
+        self.assertEqual([s["signal"] for s in self.draft["plan"][-6:]],
+                         ["press", "press", "on", "off", "on", "off"])
+        device = await self.apply("lg2")
+        turbo, eco = device["studio"]["rows"][-1]["cells"]
+        self.assertEqual(turbo["modeMap"], {"cool": "cool", "heat": "heat"})
+        cool, heat = turbo["children"]
+        pair, hot = eco["children"]
+        self.assertEqual(len({n["entity"] for n in (cool, heat, pair, hot)}), 4)
+        self.assertTrue(cool["entity"].startswith("button."))
+        self.assertTrue(hot["entity"].startswith("switch."))
+        self.assertEqual(cool["signals"], {"press": True})
+        self.assertEqual(hot["signals"], {"on": True, "off": True})
+        self.assertFalse(self.manager.function_available(hot["id"]))
+        self.hass.services.calls.clear()
+        with self.assertRaises(old.error):
+            await self.manager.async_press(hot["id"], True)
+        self.assertFalse(self.hass.services.calls)
+        for key in (cool["id"], cool["id"], pair["id"], pair["id"]):
+            await self.manager.async_press(key)
+        self.assertEqual([c[2]["command"] for c in self.hass.services.calls],
+                         ["b64:" + extra[i] for i in (0, 0, 2, 3)])
+        self.assertEqual(self.manager.model["emitters"][0]["devices"][-1]["studio"]["state"],
+                         device["studio"]["state"])
+        model = deepcopy(self.manager.model)
+        studio = model["emitters"][0]["devices"][-1]["studio"]
+        studio["state"]["mode"] = "fan"
+        await self.manager.async_save_model(model, self.manager.revision)
+        for child in (cool, heat, pair, hot):
+            self.assertFalse(self.manager.function_available(child["id"]))
+            with self.assertRaises(old.error):
+                await self.manager.async_press(child["id"])
+        self.assertEqual(len(self.hass.services.calls), 4)
+        studio["state"]["mode"] = "heat"
+        await self.manager.async_save_model(model, self.manager.revision)
+        for action in (None, True, False):
+            await self.manager.async_press(hot["id"], action)
+        await self.manager.async_press(heat["id"])
+        self.assertEqual([c[2]["command"] for c in self.hass.services.calls[-4:]],
+                         ["b64:" + extra[i] for i in (4, 4, 5, 1)])
+        studio["state"]["mode"] = "dry"
+        studio["rows"][-1]["cells"][0]["modeMap"]["dry"] = "cool"
+        await self.manager.async_save_model(model, self.manager.revision)
+        clone = self.manager_class(self.hass, self.manager.entry)
+        await clone.async_load()
+        await clone.async_press(cool["id"])
+        self.assertEqual(self.hass.services.calls[-1][2]["command"], "b64:" + extra[0])
+        self.assertFalse(clone.function_available(pair["id"]))
+        await clone.async_duplicate(self.device, EMITTER, "Copia", clone.revision)
+        copied = clone.model["emitters"][0]["devices"][-1]["studio"]["rows"][-1]["cells"]
+        self.assertEqual(copied[0]["modeMap"]["dry"], "cool")
+        self.assertNotEqual(copied[1]["children"][0]["id"], pair["id"])
+        await clone.async_press(copied[0]["children"][0]["id"])
+        self.assertEqual(self.hass.services.calls[-1][2]["command"], "b64:" + extra[0])
+        for invalid in ({"cool": "heat", "heat": "cool"}, {"cool": "cool", "heat": "heat", "fan": "dry"},
+                        {"cool": "cool", "heat": "heat", "invalid": "cool"}):
+            studio["rows"][-1]["cells"][0]["modeMap"] = invalid
+            with self.assertRaises(old.error):
+                await self.manager.async_save_model(model, self.manager.revision)
+
+    async def test_omissions_keep_slots_review_and_learned_controls(self):
+        config = dict(old.options(), extras=["timer", "turbo"], timerHours=2,
+                      extraModes={"turbo": ["cool", "heat"]}, dualExtras=["turbo"])
+        await self.collect(config, [lg.encode(x) for x in (*old.WORDS, *old.WORDS[:6])])
+        self.assertEqual(self.draft["plan"][15]["hours"], 2)
+        self.refs[6] = self.refs[15] = self.refs[16] = self.refs[18] = None
+        review = await self.run_step("review", refs=self.refs)
+        self.assertEqual(review["blocked"], [7])
+        self.assertEqual(review["states"], 283)
+        self.assertEqual(review["modeKeys"][0]["missing"], ["off"])
+        self.assertEqual(review["pending"], [])
+        device = await self.apply("lg2")
+        self.assertNotIn(None, self.manager.signals)
+        swing = device["studio"]["rows"][2]["cells"][1]["independentActions"]
+        self.assertEqual(swing[0]["value"], "position_2")
+        self.assertEqual(swing[0]["signal_refs"]["press"], self.refs[7])
+        turbo, = device["studio"]["rows"][-1]["cells"]
+        self.assertFalse(any(fn["icon"] == "timer" for fn in device["functions"]))
+        self.assertFalse(self.manager.function_available(turbo["children"][0]["id"]))
+        self.assertEqual(turbo["children"][1]["signal_refs"], {"on": self.refs[19], "off": self.refs[20]})
+        restored = self.manager_class(self.hass, self.manager.entry)
+        await restored.async_load()
+        await restored.async_duplicate(self.device, EMITTER, "Copia parcial", restored.revision)
+        self.assertIsNone(restored.model["emitters"][0]["devices"][-1]["studio"]["guide"]["refs"][6])
+
+    async def test_fixed_timer_checks_the_selected_duration_and_control(self):
+        config = dict(old.options(), extras=["timer", "light"], timerHours=1)
+        timer = 0x8890000 | (60 << 4)
+        timer |= lg.checksum(timer)
+        review = await self.collect(config, [lg.encode(x) for x in (*old.WORDS, timer, timer, timer, timer)])
+        self.assertIsNone(setup._auxiliary(lg.encode(timer), "timer", 2))
+        self.assertIsNone(setup._auxiliary(lg.encode(timer), "light"))
+        self.assertEqual(review["pending"], ["light"])
+        device = await self.apply("lg2")
+        timer = device["studio"]["rows"][-1]["cells"][0]
+        self.assertEqual(timer["name"], "Apagar en 1 h")
+        self.assertTrue(self.manager.function_available(timer["id"]))
+
+    async def test_invalid_mode_plans_and_no_captures(self):
+        for options in ({"extraModes": {"light": ["cool"]}}, {"extraModes": {"turbo": []}},
+                        {"extraModes": {"turbo": ["cool", "cool"]}}, {"dualExtras": ["turbo"]},
+                        {"extraModes": {"turbo": ["dry"]}}, {"timerHours": True}, {"timerHours": 24}):
+            with self.assertRaises(old.error):
+                setup.plan_for(dict(old.options(), modes=["cool"], extras=["turbo"], **options))
+        await self.run_step("plan", config=old.options())
+        with self.assertRaises(old.error):
+            await self.run_step("review", refs=[None]*15)
+
+    async def test_skip_climate_keeps_only_verified_exact_samples_and_extras(self):
+        opts = dict(old.options(), extras=["turbo"], extraModes={"turbo": ["cool", "heat"]})
+        await self.collect(opts, [lg.encode(x) for x in (*old.WORDS, 0x8810089, old.WORDS[5])])
+        self.refs[1] = self.refs[-1] = None
+        review = await self.run_step("review", refs=self.refs)
+        self.assertEqual(review["protocol"], "manual")
+        self.assertEqual(review["states"], 6)
+        self.assertEqual(len(review["modeKeys"]), 1)
+        device = await self.apply("manual")
+        self.assertEqual(device["studio"]["guide"]["generatedCount"], 0)
+        self.assertEqual(device["studio"]["rows"][-1]["cells"][0]["modeMap"], {"cool": "cool"})
+
     async def test_combined_swing_all_buttons_stable_reload_duplicate_and_press(self):
         config = dict(old.options(count=3, positions=2), modes=["cool", "dry"])
         review = await self.collect(config, samples("gree64", config))

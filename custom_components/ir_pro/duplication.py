@@ -85,6 +85,8 @@ async def attach_signals(hass, source, source_id, original, destination_id, targ
                 _invalid_copy()
             owners[ref] = clone["key"]
     for ref in (guide or {}).get("refs", []):
+        if ref is None:  # A skipped step has no signal to copy.
+            continue
         record = records.get(ref)
         if (not record or record["source_id"] != source_id or record["device_id"] != original["id"]
                 or record["signal"] != "press" or not record.get("captured")):
@@ -112,7 +114,9 @@ async def attach_signals(hass, source, source_id, original, destination_id, targ
         clone["signal_refs"] = {side: refs[ref] for side, ref in fn["signal_refs"].items()}
         clone["signals"] = dict.fromkeys(clone["signal_refs"], True)
     if guide:
-        target["studio"]["guide"] = guided.restore_profile({**guide, "refs": [refs[r] for r in guide["refs"]]})
+        target["studio"]["guide"] = guided.restore_profile({
+            **guide, "refs": [refs[r] if r is not None else None for r in guide["refs"]]
+        })
     if "studio" in target:
         sync_studio(target["studio"], target["functions"])
 

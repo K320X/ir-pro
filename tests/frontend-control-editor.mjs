@@ -104,6 +104,43 @@ export function controlEditorHarness(language='es'){
 const harness=controlEditorHarness;
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 
+// A mode button owns one signal per source, or one switch per source when
+// explicitly selected. Aliases do not create extra functions or copies.
+for(const dual of [false,true]){
+ const h=harness(),original=h.device().rows[1].cells[0];
+ h.edit(original.id);await h.change('#function-type','by_mode');await h.change('#button-name','Jet','input');
+ assert.equal(h.control('#mode-action-count').value,'single');
+ await h.change('[data-route="cool"]','cool');await h.change('[data-route="heat"]','heat');
+ await h.change('[data-route="dry"]','cool');
+ if(dual)await h.change('#mode-action-count','dual');
+ assert.equal(h.scope.modalBody.querySelectorAll('[data-learn-function]').length,dual?4:2);
+ assert.equal(h.scope.modalBody.querySelectorAll('[data-entity-edit]').length,2);
+ const saving=h.button('Guardar cambios').click();await tick();
+ await h.confirmation().querySelector('[data-confirm]').click();await saving;
+ const saved=h.device().rows[1].cells[0],wire=h.calls[0][1].model;
+ assert.equal(saved.type,'by_mode');assert.equal(h.device().type,'stateful');
+ assert.deepEqual(plain(saved.modeMap),{cool:'cool',heat:'heat',dry:'cool'});
+ const ids=saved.children.map(child=>child.id);
+ const owned=wire.emitters[0].devices[0].functions.filter(fn=>ids.includes(fn.key));
+ assert.equal(owned.length,2);
+ assert.deepEqual(owned.map(fn=>fn.name),['Jet · Frío','Jet · Calor']);
+ assert.ok(owned.every(fn=>fn.type===(dual?'switch':'button')));
+ for(const fn of owned){
+   fn.signal_refs=dual?{on:fn.key+'on',off:fn.key+'off'}:{press:fn.key+'press'};
+   fn.signals=Object.fromEntries(Object.keys(fn.signal_refs).map(side=>[side,true]));
+ }
+ h.scope.model=importModel(wire);h.edit(saved.id);
+ assert.equal(h.control('#mode-action-count').value,dual?'dual':'single');
+ assert.equal(h.control('[data-route="dry"]').value,'cool');
+ assert.equal(h.scope.modalBody.querySelectorAll('[data-clear-function]').length,dual?4:2);
+ await h.change('[data-route="cool"]','');assert.equal(h.control('[data-route="dry"]').value,'');
+ await h.change('[data-route="cool"]','cool');await h.change('[data-route="dry"]','cool');
+ await h.change('#mode-action-count',dual?'single':'dual');await h.change('#mode-action-count',dual?'dual':'single');
+ await h.button('Guardar cambios').click();
+ const roundtrip=h.calls[1][1].model.emitters[0].devices[0].functions.filter(fn=>ids.includes(fn.key));
+ assert.deepEqual(roundtrip.map(fn=>fn.signal_refs),owned.map(fn=>fn.signal_refs));
+}
+
 // Closing the editor while Broadlink waits must not block a second capture,
 // even if the first response arrives after the new one has started.
 {

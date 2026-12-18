@@ -12,6 +12,12 @@
     }
   },
   "exceptions": {
+    "mode_button_empty": {
+      "message": "El botón según modo necesita al menos una señal propia."
+    },
+    "mode_button_route": {
+      "message": "Cada modo debe usar una señal propia o la señal de otro modo del botón."
+    },
     "incomplete_copy": {
       "message": "No se han podido leer todas las señales del mando original. No se ha creado una copia parcial."
     },

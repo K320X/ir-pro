@@ -248,7 +248,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
             b.actions=d.type==='stateful'&&['power_on','power_off'].includes(b.action)?dualActions({...b,actions:undefined},d):[{name:t('Desactivado'),icon:b.icon,color:b.color,showName:b.showName,action:'learned'},{name:t('Activado'),icon:b.icon,color:b.color,showName:b.showName,action:'learned'}];
             b.activeSide=b.on?1:0;b.type='dual';
           }
-          b.type=['group','dual'].includes(b.type) ? b.type : 'button';
+          b.type=['group','dual','by_mode'].includes(b.type) ? b.type : 'button';
           if(d.type==='stateful'&&b.type==='button'&&b.action==='swing'&&b.icon==='wind'){b.type='group';b.group='swing';b.action='open_group';b.icon='swing';}
           if(b.type==='group'&&b.group==='fan'){b.fanSpeedCount=clamp(b.fanSpeedCount,1,5,3);b.fanAuto=b.fanAuto!==false;}
           if(b.type==='group'&&b.group==='swing'){b.swingPositionCount=clamp(b.swingPositionCount,0,6,6);b.swingAuto=b.swingAuto!==false;b.swingOff=b.swingOff!==false;if(b.icon==='wind')b.icon='swing';}
@@ -325,7 +325,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
   const entityDomain = (d,b) => b._existingType|| (b.type==='dual'&&b.actions?.every(side=>side.action==='learned')&&!b.learnedActions?.length?'switch':b.type==='button'&&b.action==='learned'?'button':null);
   function automationButtons(d,root) {
     const result=[];
-    const visit=b=>{if(!b||typeof b!=='object')return;if(entityDomain(d,b))result.push(b);if(b.type==='group'&&b.group==='custom')(b.children||[]).forEach(visit);(b.independentActions||[]).forEach(visit);(b.learnedActions||[]).forEach(visit);};
+    const visit=b=>{if(!b||typeof b!=='object')return;if(entityDomain(d,b))result.push(b);if(b.type==='by_mode'||b.type==='group'&&b.group==='custom')(b.children||[]).forEach(visit);(b.independentActions||[]).forEach(visit);(b.learnedActions||[]).forEach(visit);};
     if(root)visit(root);else d.rows.filter(r=>r.type==='buttons').forEach(r=>r.cells.forEach(visit));
     return result;
   }
@@ -368,7 +368,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     const restore=()=>{if(disposed||generation!==scrollGeneration||interaction!==inputGeneration)return;for(const {element,top,left} of positions)if(element.isConnected!==false){if(element.scrollTop!==top)element.scrollTop=top;if(element.scrollLeft!==left)element.scrollLeft=left;}};
     return ()=>{restore();requestAnimationFrame(restore);};
   }
-  const optionBinding = item => item.value?.startsWith('position_')&&/^Posición \d+$/.test(item.name)?['Posición {number}',{number:item.value.split('_')[1]}]:[item.name,{}];
+  const optionBinding = item => item.value?.startsWith('position_')&&/^Posición \d+$/.test(item.name)?['Posición {number}',{number:item.value.split('_')[1]}]:[item.name,item.params||{}];
   const selectOptions = (items,value,translate=true) => items.map(item=>{const [source,params]=optionBinding(item);return '<option value="'+esc(item.value)+'"'+(item.value===value?' selected':'')+(translate?' data-ir-text="'+binding(source,params)+'"':'')+'>'+esc(translate?t(source,params):item.name)+'</option>';}).join('');
   const actionSelectOptions = (items,value) => selectOptions(items.slice(0,2),value)+'<hr class="action-separator">'+selectOptions(items.slice(2),value);
   const field = (label,html) => '<label class="field"><span>'+h(label)+'</span>'+html+'</label>';
@@ -473,12 +473,16 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     if (!b) return editing ? '<button type="button" class="empty-slot" data-add-slot="'+esc(r.id)+'" data-index="'+index+'" data-drop-row="'+esc(r.id)+'" data-drop-index="'+index+'">'+glyph('plus')+("<span>"+h("Añadir elemento")+"</span></button>") : '<div class="empty-slot" style="visibility:hidden" aria-hidden="true"></div>';
     const dual=b.type==='dual',visual=dual?dualActions(b,d)[dualStateIndex(d,b)]:b;
     const symbol=buttonSymbol(d,b,visual);
-    const stateTitle=d.type==='stateful'&&b.type==='group'?(b.group==='mode'?['Modo: {mode}',{mode:{i18n:currentMode(d.state).name}}]:b.group==='fan'?fanBinding(d.state.fan):b.group==='swing'?swingBinding(d.state):null):null;
-    const unavailable=d.type==='stateful'&&b.sendMode!=='independent'&&['temp_up','temp_down'].includes(visual.action)&&!temperatureAvailable(d);
-    const pressed=dualPowerLinked(d,b)?d.state.power:dualStateIndex(d,b)===1;
+    const routed=b.type==='by_mode'&&b.children?.find(child=>child.value===b.modeMap?.[d.state.mode]);
+    const switched=routed?.type==='dual';
+    const modeReady=routed&&(switched?['on','off']:['press']).every(key=>routed.signals?.[key]&&routed.signal_refs?.[key]);
+    const stateTitle=b.type==='by_mode'?(!routed?['Este botón no tiene acción en el modo actual.']:!modeReady?['Sin señal. Aprende esta acción al editar el botón.']:['{label}: {value}',{label:b.name,value:routed.name}]):
+      d.type==='stateful'&&b.type==='group'?(b.group==='mode'?['Modo: {mode}',{mode:{i18n:currentMode(d.state).name}}]:b.group==='fan'?fanBinding(d.state.fan):b.group==='swing'?swingBinding(d.state):null):null;
+    const unavailable=b.type==='by_mode'?!modeReady:d.type==='stateful'&&b.sendMode!=='independent'&&['temp_up','temp_down'].includes(visual.action)&&!temperatureAvailable(d);
+    const pressed=switched?routed.on===true:dualPowerLinked(d,b)?d.state.power:dualStateIndex(d,b)===1;
     const visibleText=visual.name;
     const label=dual?b.name+': '+(visibleText||visual.name||actionOptions.find(action=>action.value===visual.action)?.name||'Acción'):b.name;
-    return '<button type="button" class="remote-button'+(visual.icon==='none'&&/^\d$/.test(visibleText)?' is-number':'')+(b.type==='group'?' is-group':'')+(dual?' is-dual':'')+(dual&&pressed?' is-on':'')+'" style="--button-color:'+esc(visual.color)+(editing?';touch-action:none;user-select:none':'')+'" data-button="'+esc(b.id)+'" data-drop-row="'+esc(r.id)+'" data-drop-index="'+index+'"'+(editing?' draggable="true"':'')+(dual?' aria-pressed="'+pressed+'"':'')+(unavailable&&!editing?' disabled'+attr('title','Este modo no permite ajustar la temperatura'):'')+' aria-label="'+esc(label)+'"'+(stateTitle?attr('title',...stateTitle):'')+'>'+
+    return '<button type="button" class="remote-button'+(visual.icon==='none'&&/^\d$/.test(visibleText)?' is-number':'')+(b.type==='group'?' is-group':'')+(b.type==='by_mode'?' by-mode':'')+(dual||switched?' is-dual':'')+((dual||switched)&&pressed?' is-on':'')+'" style="--button-color:'+esc(visual.color)+(editing?';touch-action:none;user-select:none':'')+'" data-button="'+esc(b.id)+'" data-drop-row="'+esc(r.id)+'" data-drop-index="'+index+'"'+(editing?' draggable="true"':'')+(dual||switched?' aria-pressed="'+pressed+'"':'')+(unavailable&&!editing?' disabled'+(b.type==='by_mode'?'':attr('title','Este modo no permite ajustar la temperatura')):'')+' aria-label="'+esc(label)+'"'+(stateTitle?attr('title',...stateTitle):'')+'>'+
       (editing?'<span class="button-top">'+h(b.type==='group'?'Editar carpeta':'Editar función')+'</span>':'')+
       (symbol!=='none'?'<span class="button-symbol">'+glyph(symbol)+'</span>':'')+
       (visual.showName?'<span class="button-label">'+esc(visibleText)+'</span>':'')+
@@ -527,7 +531,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     const status=guide|| (ready?'Estado aprendido':record?'Sin señal':'Sin aprender');
     return '<section class="state-capture-panel" aria-labelledby="current-state-title"><div class="state-capture-heading"><h2 id="current-state-title">'+h('Estado actual')+'</h2><span class="state-status '+(ready||guide?'available':'missing')+'">'+h(status)+'</span></div><p class="state-summary">'+(fields.length?configurationHTML(d.state,fields):h('Todos los ajustes se controlan por separado.'))+'</p>'+
       '<div class="state-capture-actions">'+(record?'<button class="btn primary" data-relearn-state="'+esc(record.id)+'">'+glyph('radio')+h(ready?'Reaprender señal':'Aprender señal del mando original')+'</button>'+(ready?'<button class="btn danger" data-clear-state-signal="'+esc(record.id)+'">'+glyph('trash')+h('Borrar señal')+'</button>':'')+'<button class="btn danger" data-delete-saved-state="'+esc(record.id)+'">'+glyph('trash')+h('Eliminar estado y entidad')+'</button>':fields.length?'<button class="btn primary" data-learn-state>'+glyph('radio')+h('Aprender estado')+'</button>':'')+
-      (d.type==='stateful'&&isAdmin?'<button class="btn" data-guided>'+h('Aprendizaje guiado')+'</button>':'')+
+      (d.type==='stateful'&&isAdmin?'<button class="btn" data-configure-remote>'+h('Configurar mando')+'</button>'+(d.guide?.capabilities?'':'<button class="btn" data-guided>'+h('Aprendizaje guiado')+'</button>'):'')+
       (d.guide&&guideActive(d)&&d.state.power&&isAdmin&&guide!=='Protocolo LG'&&guide!==d.guide.label&&record?.intent!=='adjust'?'<button class="btn" data-learn-adjust>'+h(findSavedState(d,d.state,fields,'adjust')?'Reaprender ajuste':'Aprender ajuste')+'</button>':'')+
       '</div>'+(!guide&&!ready&&fields.length?'<p class="small muted state-capture-hint">'+h(record?'La entidad se conserva. Aprende una señal para volver a utilizar este estado.':!fields.includes('power')?'Prepara estos ajustes en el mando original y aprende la señal que los envía.':d.state.power?'Prepara estos mismos ajustes en el mando original y aprende la señal para guardar este estado.':'Aprende la señal de apagar del mando original.')+'</p>':'')+stateTable(d,record)+'</section>';
   }
@@ -854,6 +858,26 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     if(independentSending){toast('Espera a que termine el envío.');return false;}
     if(signalBusy){toast('Espera a que termine el aprendizaje.');return false;}
     if (b.type==='group') {openGroup(d,b);return false;}
+    if(b.type==='by_mode'){
+      const source=b.modeMap?.[d.state?.mode];
+      const child=source&&b.modeMap[source]===source&&b.children?.find(item=>item.value===source);
+      if(!child){toast('Este botón no tiene acción en el modo actual.');return false;}
+      const required=child.type==='dual'?['on','off']:['press'];
+      if(!['button','dual'].includes(child.type)||child.action!=='learned'||required.some(key=>!child.signals?.[key]||!child.signal_refs?.[key])){
+        toast('Sin señal. Aprende esta acción al editar el botón.');return false;
+      }
+      if(child.type==='dual'){
+        // Let the server toggle the latest phase, including HA automations.
+        return queuePhysical(async()=>{
+          const result=await api.call('press',{function_key:child.id});
+          if(disposed)return false;
+          child.on=result.on;child.activeSide=result.on?1:0;render();
+          toast(child.name+' · '+t(result.on?'Activado':'Desactivado')+' · '+t('Estado estimado'));
+          return true;
+        });
+      }
+      return executeAction(d,child);
+    }
     if (b.type==='dual') {
       const index=dualStateIndex(d,b),linked=dualPowerLinked(d,b),side=dualActions(b,d)[index];
       const learned=side.action==='learned'&&learnedActionFor(b,index);
@@ -966,10 +990,12 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
         const result=await api.call('setup',{operation:'status',device_id:d.id,expected_revision:revision});
         if(life.aborted)return;
         if(!result.total){bindText(output,'Mando creado sin señales compatibles. Aprende un estado para registrar su entidad.');return;}
+        const incomplete=result.ready+(result.inactive||0)<result.total;
         output.innerHTML='<strong>'+h('{registered} de {total} entidades registradas',result)+'</strong><p>'+
           h('{ready} disponibles para automatizaciones · {disabled} deshabilitadas',result)+'</p>'+
-          (result.ready<result.total?'<p class="small muted">'+h('Comprueba las señales pendientes, el emisor y las entidades deshabilitadas. Puedes volver a comprobar el registro sin crear otra copia.')+'</p>':'');
-        if(result.ready<result.total&&attempt<4)timer=setTimeout(()=>check(attempt+1),700*(attempt+1));
+          (result.inactive?'<p>'+h('En espera de otro modo · {count}',{count:result.inactive})+'</p>':'')+
+          (incomplete?'<p class="small muted">'+h('Comprueba las señales pendientes, el emisor y las entidades deshabilitadas. Puedes volver a comprobar el registro sin crear otra copia.')+'</p>':'');
+        if(incomplete&&attempt<4)timer=setTimeout(()=>check(attempt+1),700*(attempt+1));
       }catch(error){if(!life.aborted)formError(error);}
       finally{if(!life.aborted)refresh.disabled=false;}
     }
@@ -977,19 +1003,17 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
   function newDevice(emitterId) {
     const e=model.emitters.find(v=>v.id===emitterId);if(!e)return;
     const hint=()=>{const value=$('#new-device-icon').value;
-      const option=$('#new-guide');
-      if(option){
-        option.closest('label').hidden=!['air-vent','wind'].includes(value);
-        if(option.closest('label').hidden)option.checked=false;
-        bindText(modalFoot.lastElementChild,option.checked?'Configurar mando':'Crear');
-      }
+      modalFoot.lastElementChild.hidden=!['air-vent','wind'].includes(value);
       bindText($('#template-description'),['air-vent','wind'].includes(value)?'Incluye pantalla, modos, temperatura, ventilador, oscilación y luz. Podrás editar todos los controles.':value==='tv'?'Incluye encendido y apagado, volumen, canales, fuente y teclado numérico. Podrás editar todos los controles.':'Incluye controles editables para aprender las señales de tu mando.');};
-    showModal('Añadir dispositivo',field('Nombre del dispositivo',("<input id=\"new-device-name\" maxlength=\"70\""+attr("placeholder","Por ejemplo, Televisor salón")+">"))+field('Icono','<select id="new-device-icon">'+selectOptions(deviceIcons,'air-vent')+'</select>')+'<p id="template-description" class="small muted"></p><label class="choice small setup-choice"><input type="checkbox" id="new-guide"> '+h('Configurar con el mando original')+'</label><p class="small muted">'+esc(e.name)+'</p><p id="form-error" class="warning" hidden></p>',[{label:'Cancelar'},{label:'Crear',className:'primary',run:()=>{
+    showModal('Añadir dispositivo',field('Nombre del dispositivo',("<input id=\"new-device-name\" maxlength=\"70\""+attr("placeholder","Por ejemplo, Televisor salón")+">"))+field('Icono','<select id="new-device-icon">'+selectOptions(deviceIcons,'air-vent')+'</select>')+'<p id="template-description" class="small muted"></p><p class="small muted">'+esc(e.name)+'</p><p id="form-error" class="warning" hidden></p>',[{label:'Cancelar'},{label:'Crear mando',className:'primary',run:()=>{
       const name=$('#new-device-name').value.trim();if(!name){formError('Escribe un nombre para el dispositivo.');return;}
       const d=newRemote(name,$('#new-device-icon').value);
-      if($('#new-guide')?.checked&&d.type==='stateful'){startSetup(e,d);return;}
       e.devices.push(d);model.selected=d.id;view='remote';editing=false;persist();closeModal();render();toast('Dispositivo creado en IR Pro.');
-    }}],()=>{hint();$('#new-guide')?.addEventListener('change',hint,{signal:modalAbort.signal});$('#new-device-icon').addEventListener('change',hint,{signal:modalAbort.signal});});
+    }},{label:'Aprender mando',run:()=>{
+      const name=$('#new-device-name').value.trim();if(!name){formError('Escribe un nombre para el dispositivo.');return;}
+      const icon=$('#new-device-icon').value;
+      if(['air-vent','wind'].includes(icon))startSetup(e,newRemote(name,icon));
+    }}],()=>{hint();$('#new-device-icon').addEventListener('change',hint,{signal:modalAbort.signal});});
   }
 
   function formError(message,params={}) {const element=$('#form-error');if(element){if(message&&typeof message==='object')bindError(element,message,typeof params==='string'?params:'No se ha podido completar la operación.');else{element.removeAttribute('data-ir-error');bindText(element,message,params);}element.hidden=false;}}
@@ -1083,6 +1107,28 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     if(signalBusy){toast('Hay un aprendizaje en curso. Espera a que termine antes de editar otra función.');return;}
     let draft=original?copy(original):(newType==='group'?group(t("Nueva carpeta"),'folder',d.type==='stateful'?'mode':'custom'):button(t("Nueva función"),'remote','learned'));
     const identities=createControlEditor(original,uid);
+    const modeChildren=new Map((original?.type==='by_mode'?draft.children:[]).map(child=>[child.value+'-'+child.type,child]));
+    let modeDual=original?.type==='by_mode'&&draft.children[0]?.type==='dual';
+    const routes=copy(original?.modeMap||{[d.state?.mode||'cool']:d.state?.mode||'cool'});
+    const ownModes=()=>modes.filter(m=>routes[m.value]===m.value);
+    const prepareModeButton=()=>{
+      draft.action='open_group';draft.sendMode='settings';draft.independentActions=[];
+      delete draft.learnedActions;
+      draft.modeMap=copy(routes);
+      draft.children=ownModes().map(({value,name})=>{
+        const label=draft.name+' · '+t(name);
+        const key=value+'-'+(modeDual?'dual':'button');
+        const child=modeChildren.get(key)||button(label,draft.icon,'learned',draft.color,value);
+        if(modeDual&&!child.actions){
+          child.type='dual';child.activeSide=0;
+          child.actions=['Activar','Desactivar'].map(side=>({name:t(side),icon:draft.icon,color:draft.color,showName:true,action:'learned',value:''}));
+        }
+        if(original?.name!==draft.name||!modeChildren.has(key))child.name=label;
+        child.color=draft.color;child.icon=draft.icon;
+        modeChildren.set(key,child);
+        return child;
+      });
+    };
     const displayDraft=displayRow();
     const allowedActions=actionOptions.filter(action=>action.value!=='open_group');
     draft.actions=dualActions(draft,d);
@@ -1095,7 +1141,9 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     const prepareDraft=()=>{
       const prepare=node=>{
         const previous=originalNodes.get(node.id),unchanged=previous&&meaning(previous)===meaning(node);
-        if(node.type==='group'){
+        if(node===draft&&node.type==='by_mode'){
+          prepareModeButton();
+        }else if(node.type==='group'){
           node.action='open_group';delete node.learnedActions;
           if(node.group==='custom'){if(!unchanged)node.independentActions=[];(node.children||[]).forEach(prepare);}
           else{node.children=[];if(!unchanged)node.independentActions=(node.independentActions||[]).filter(child=>Object.hasOwn(independentStateEffect(child)||{},node.group));ensureIndependentActions(node);}
@@ -1128,6 +1176,8 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
         }
       };
       adoptIdentities(draft,identities.prepare(draft));
+      if(draft.type==='by_mode')prepareModeButton();
+      else delete draft.modeMap;
       if(draft.sendMode==='independent')ensureIndependentActions(draft);
     };
     const fixedEntities=new Set(automationButtons(d,draft).filter(b=>b.entity).map(b=>b.id));
@@ -1165,12 +1215,12 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
       const visit=node=>{
         if(entityDomain(d,node))functions.push(node);
         (node.learnedActions||[]).forEach(visit);
-        if(node.type==='group'&&node.group==='custom')(node.children||[]).forEach(visit);
+        if(node.type==='by_mode'||node.type==='group'&&node.group==='custom')(node.children||[]).forEach(visit);
         else if(node.sendMode==='independent')independentChoices(node).forEach(choice=>{const action=independentActionFor(node,choice.value,choice.action_index);if(action)visit(action);});
       };visit(draft);
       target.innerHTML=functions.length?'<div class="function-signal-list">'+functions.flatMap(node=>(entityDomain(d,node)==='switch'?['on','off']:['press']).map(signal=>{
         const ref=node.signals?.[signal]===true?node.signal_refs?.[signal]:null,sideIndex=signal==='on'?0:1,label=signal==='press'?esc(node.name):(node.actions?.[sideIndex]?.name?esc(node.actions[sideIndex].name):h(signal==='on'?'Encender':'Apagar'))+' · '+h('Acción {number}',{number:sideIndex+1});
-        return '<section class="function-signal-row" data-signal-row="'+esc(node.id+'|'+signal)+'"><strong>'+label+'</strong>'+(independentStateEffect(node)||draft.learnedActions?.some(child=>child.id===node.id)?entityField(node):'')+'<div class="function-signal-status '+(ref?'available':'missing')+'">'+h(ref?'Señal disponible':'Sin señal')+'</div><div class="function-signal-actions"><button type="button" class="btn" data-learn-function="'+esc(node.id)+'" data-signal="'+signal+'">'+glyph('radio')+h(ref?'Reaprender señal':'Aprender del mando original')+'</button>'+(ref?'<button type="button" class="btn" data-test-function="'+esc(node.id)+'" data-signal="'+signal+'">'+h('Probar señal')+'</button><button type="button" class="btn danger" data-clear-function="'+esc(node.id)+'" data-signal="'+signal+'">'+h('Borrar señal')+'</button>':'')+'</div></section>';
+        return '<section class="function-signal-row" data-signal-row="'+esc(node.id+'|'+signal)+'"><strong>'+(draft.type==='by_mode'&&signal!=='press'?esc(node.name)+' · '+h(signal==='on'?'Activar':'Desactivar'):label)+'</strong>'+(draft.type==='by_mode'&&signal!=='off'||independentStateEffect(node)||draft.learnedActions?.some(child=>child.id===node.id)?entityField(node):'')+'<div class="function-signal-status '+(ref?'available':'missing')+'">'+h(ref?'Señal disponible':'Sin señal')+'</div><div class="function-signal-actions"><button type="button" class="btn" data-learn-function="'+esc(node.id)+'" data-signal="'+signal+'">'+glyph('radio')+h(ref?'Reaprender señal':'Aprender del mando original')+'</button>'+(ref?'<button type="button" class="btn" data-test-function="'+esc(node.id)+'" data-signal="'+signal+'">'+h('Probar señal')+'</button><button type="button" class="btn danger" data-clear-function="'+esc(node.id)+'" data-signal="'+signal+'">'+h('Borrar señal')+'</button>':'')+'</div></section>';
       })).join('')+'</div>':'';
       $$('[data-entity-edit]',target).forEach(control=>{control.onclick=()=>openEntityEditor(functions.find(node=>node.id===control.dataset.entityEdit));});
       $$('[data-learn-function]',target).forEach(control=>control.addEventListener('click',async()=>{
@@ -1179,7 +1229,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
         const modalSignal=modalAbort.signal,save=modalFoot.lastElementChild;
         save.disabled=true;control.disabled=true;
         const status=control.closest('.function-signal-row').querySelector('.function-signal-status');
-        status.className='function-signal-status state-learn-status listening';status.removeAttribute('data-ir-error');status.innerHTML='<span class="state-learn-symbol">'+glyph('radio')+'</span><strong>'+h('Escuchando el mando original')+'</strong><span>'+h('Apunta al receptor y pulsa la tecla de «{name}».',{name:node.name})+'</span>';
+        status.className='function-signal-status state-learn-status listening';status.removeAttribute('data-ir-error');status.innerHTML='<span class="state-learn-symbol">'+glyph('radio')+'</span><strong>'+h('Escuchando el mando original')+'</strong><span>'+(draft.type==='by_mode'?h(signal==='off'?'Prepara «{name}» en funcionamiento. Apunta solo al desactivarlo.':signal==='on'?'Prepara «{name}» desactivado. Apunta solo al activarlo.':'Prepara «{name}» y apunta solo en la última pulsación.',{name:node.name}):h('Apunta al receptor y pulsa la tecla de «{name}».',{name:node.name}))+'</span>';
         try{
           const result=await captureSignal(d,node.id,signal,modalSignal);
           if(disposed||modalSignal.aborted)return;
@@ -1277,7 +1327,25 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     };
     const renderActionFields=()=>{
       const target=$('#action-fields');if(!target)return;
-      if(draft.type==='group') {
+      if(draft.type==='by_mode'){
+        target.innerHTML=field('Acciones por modo','<select id="mode-action-count">'+selectOptions([{value:'single',name:'Una acción'},{value:'dual',name:'Doble acción'}],modeDual?'dual':'single')+'</select>')+
+          '<p class="muted small">'+h(modeDual?'Aprende cómo activar y desactivar la función en cada modo. Los modos que usen la misma pareja comparten su estado.':'El modo que ves en IR Pro elige la señal. Cada grabación puede incluir otros ajustes del mando original.')+'</p>'+
+          '<div class="mode-routes">'+modes.map(m=>{
+            const choices=[{value:'',name:'Sin acción'},{value:m.value,name:'Señal propia'}];
+            const reuse=ownModes().filter(other=>other.value!==m.value).map(other=>({value:other.value,name:'Usar señal de {mode}',params:{mode:{i18n:other.name}}}));
+            const value=routes[m.value]||'';
+            return field(m.name,'<select data-route="'+m.value+'">'+selectOptions([...choices,...reuse],value)+'</select>');
+          }).join('')+'</div>';
+        $('#mode-action-count').addEventListener('change',event=>{
+          modeDual=event.target.value==='dual';renderActionFields();preview();
+        },{signal:modalAbort.signal});
+        $$('[data-route]',target).forEach(input=>input.addEventListener('change',()=>{
+          const source=input.dataset.route;
+          if(input.value!==source)for(const mode of Object.keys(routes))if(routes[mode]===source)delete routes[mode];
+          if(input.value)routes[source]=input.value;else delete routes[source];
+          renderActionFields();preview();
+        },{signal:modalAbort.signal}));
+      }else if(draft.type==='group') {
         const groups=[{value:'mode',name:'Modos del aire'},{value:'fan',name:'Velocidades del ventilador'},{value:'swing',name:'Posiciones y oscilación'},{value:'custom',name:'Botones personalizados'}];
         const official=['mode','fan','swing'].includes(draft.group);
         draft.sendMode=draft.sendMode==='independent'?'independent':'settings';
@@ -1311,7 +1379,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
       }
       renderEntityFields();
     };
-    showModal(original?'Editar función':'Añadir función',field('Tipo de función','<select id="function-type">'+selectOptions([{value:'button',name:'Botón'},{value:'dual',name:'Botón de doble acción'},{value:'group',name:'Carpeta'},{value:'display',name:'Pantalla'}],draft.type)+'</select>')+'<div id="button-live" class="button-live"></div><div id="button-appearance">'+field('Nombre','<input id="button-name" maxlength="40" value="'+esc(draft.name)+'">')+checkField('show-name','Mostrar texto',draft.showName)+'<div class="form-grid">'+field('Icono','<select id="button-icon">'+selectOptions(symbols,draft.icon)+'</select>')+field('Color','<input type="color" id="button-color" value="'+esc(draft.color)+'">')+'</div></div><div id="action-fields"></div><div id="function-send-mode"></div><div id="function-entity"></div><div id="function-learning"></div><p id="form-error" class="warning" hidden></p>',[
+    showModal(original?'Editar función':'Añadir función',field('Tipo de función','<select id="function-type">'+selectOptions([{value:'button',name:'Botón'},{value:'dual',name:'Botón de doble acción'},{value:'by_mode',name:'Botón según modo'},{value:'group',name:'Carpeta'},{value:'display',name:'Pantalla'}],draft.type)+'</select>')+'<div id="button-live" class="button-live"></div><div id="button-appearance">'+field('Nombre','<input id="button-name" maxlength="40" value="'+esc(draft.name)+'">')+checkField('show-name','Mostrar texto',draft.showName)+'<div class="form-grid">'+field('Icono','<select id="button-icon">'+selectOptions(symbols,draft.icon)+'</select>')+field('Color','<input type="color" id="button-color" value="'+esc(draft.color)+'">')+'</div></div><div id="action-fields"></div><div id="function-send-mode"></div><div id="function-entity"></div><div id="function-learning"></div><p id="form-error" class="warning" hidden></p>',[
       ...(original?[{label:'Eliminar',className:'danger',run:()=>{closeModal();confirmDelete('Eliminar función',{source:'Se eliminará «{name}» de este mando.',params:{name:original.name}},()=>{const slot=getButton(d,original.id);if(slot)slot.row.cells[slot.index]=null;});}}]:[]),
       {label:'Cancelar'},{label:'Guardar cambios',className:'primary',run:async()=>{
         draft.name=draft.name.trim();
@@ -1320,6 +1388,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
           if(!Object.values(displayDraft.fields).some(Boolean)){formError('Selecciona al menos un dato para la pantalla.');return;}
         } else {
           if(!draft.name){formError('Escribe un nombre para la función.');return;}
+          if(draft.type==='by_mode'&&!draft.children.length){formError('El botón según modo necesita al menos una señal propia.');return;}
           if(draft.type==='dual') {
             const invalid=draft.actions.findIndex(side=>!side.name.trim()||(!side.showName&&side.icon==='none'));
             if(invalid>=0){previewSide=invalid;renderDual();preview();formError('En Acción {number}, escribe un nombre y comprueba que se muestre el texto o un icono.',{number:invalid+1});return;}
@@ -1374,10 +1443,10 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     if(!isAdmin&&!target.dataset.open&&!target.dataset.button&&!target.hasAttribute('data-home')&&!target.dataset.viewSavedState&&!target.dataset.copyStateEntity){toast('Necesitas permisos de administrador para editar IR Pro.');return;}
     if(target.dataset.open){openStateList=null;model.selected=target.dataset.open;view='remote';editing=false;render();return;}
     const d=selected();if(!d)return;
-    if(target.hasAttribute('data-guided')){
+    if(target.hasAttribute('data-guided')||target.hasAttribute('data-configure-remote')){
       if(signalBusy||pendingSaves){toast('Espera a que termine la operación en curso.');return;}
       const sourceId=emitterFor(d.id).sourceId,expected_revision=revision;
-      openGuide({d,locale,modes,fans,showModal,modalBody,modalFoot,h,field,checkField,selectOptions,glyph,bindText,
+      openGuide({settings:target.hasAttribute('data-configure-remote'),d,locale,modes,fans,showModal,modalBody,modalFoot,h,field,checkField,selectOptions,glyph,bindText,
         signal:()=>modalAbort.signal,capture:signal=>captureSignal(d,uid(),'press',signal),
         request:(operation,data)=>queueRequest(()=>api.call('guided',{operation,device_id:d.id,expected_revision,...data})),
         finish:result=>{if(disposed)return;adoptCommandEnvelope(result,d,sourceId);closeModal();render();}});

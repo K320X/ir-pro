@@ -1,6 +1,6 @@
 # Air conditioner remote setup
 
-Select **Add device**, choose either air conditioner icon, and enable **Set up with the original remote**. The regular template and the existing LG2 guided learning flow remain available. No manufacturer selection, cloud lookup, or automatic migration of existing remotes is involved.
+Select **Add device**, choose either air conditioner icon, then select **Learn remote**. The regular template is available through **Create remote**. Existing LG2 remotes retain their own guided learning flow. The guide requires no manufacturer selection, cloud lookup or automatic migration of existing remotes.
 
 ## Profiles checked by the new guide
 
@@ -44,7 +44,9 @@ A calibrated template supplies the remaining bits for supported states. **Dry** 
 
 ## Additional keys and partial learning
 
-Optional light, economy, turbo, sleep and timer keys each add two steps. The guide checks a repeated independent command under a different climate setting. It accepts known standalone LG light and Midea auxiliary packets and short complementary NEC commands. A full climate packet, a changing timer value or an unrecognized extra stays pending. Edit the key to learn an individual command or remove it. Timer programming, schedules and arbitrary combined extras are outside the generated profiles.
+For an independent light, economy, turbo, sleep or timer key, the guide checks the same press twice under different climate settings. Skipping the first check also skips the second. Known standalone LG, Midea and Coolix packets and short complementary NEC commands are supported. An unrecognized command stays pending for manual learning. The timer test captures a fixed relative switch-off delay of 1–23 hours. Aim at the receiver only when confirming the delay with **SET**. Skip the test if your remote only offers a clock time.
+
+For **Button by mode**, the guide requests one exact capture per selected mode. **Dual action** requests two per mode for activation and deactivation. These recordings can contain a complete climate setting. The guide never generates unrecorded variants from them. Only entities assigned to the current estimated mode can transmit. With a single action, another press repeats the recording. With dual action, the two recordings must both be present.
 
 A partial result never generates speculative combinations. Review incompatible steps and repeat them if needed. Usable exact captures are stored as editable buttons. Broadlink manages its own learned codes and may retain unused captures after a cancelled session. IR Pro discards the session without adding a remote or entities.
 

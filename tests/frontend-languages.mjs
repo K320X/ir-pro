@@ -100,6 +100,19 @@ console.log('Panel languages: region fallback, complete bilingual catalog, inter
  assert.equal(h.control('#modal-title').textContent,'Editar función');assert.equal(name.value,'Nombre');assert.equal(suffix.value,'entidad_sin_guardar');
 }
 
+// Reusing a recording is a translated option. Its stored route is language neutral.
+{
+ const h=controlEditorHarness('es'),scope=h.scope;
+ scope.refreshAmbientReadings=()=>{};scope.lastAmbientSnapshot='';vm.runInContext(extract('languageChanged'),scope);
+ h.edit(h.device().rows[1].cells[0].id);await h.change('#function-type','by_mode');
+ await h.change('[data-route="cool"]','cool');await h.change('[data-route="dry"]','cool');
+ const route=h.control('[data-route="dry"]');
+ assert.match(route.textContent,/Usar señal de Frío/);
+ scope.locale.setLanguage('en');vm.runInContext('languageChanged()',scope);
+ assert.match(route.textContent,/Use Cool signal/);
+ assert.equal(route.value,'cool');assert.deepEqual(h.calls,[]);
+}
+
 // Numeric bindings and accessibility text are updated in place. User strings
 // that happen to equal a UI phrase remain ordinary content and stay untouched.
 {

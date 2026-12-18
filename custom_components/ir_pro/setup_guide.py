@@ -13,6 +13,8 @@ EXTRAS = {
     "sleep": ("Noche", "Sleep", "moon"),
     "timer": ("Temporizador", "Timer", "timer"),
 }
+MODE_NAMES = {"cool": ("Frío", "Cool"), "heat": ("Calor", "Heat"), "dry": ("Deshumidificar", "Dry"),
+              "fan": ("Ventilación", "Fan"), "auto": ("Automático", "Auto")}
 
 
 def plan_for(raw):
@@ -23,31 +25,66 @@ def plan_for(raw):
             or not all(isinstance(k, str) and k in EXTRAS for k in extras)
             or len(extras) != len(set(extras))):
         guided.invalid()
+    by_mode = raw.get("extraModes", {})
+    dual_keys = raw.get("dualExtras", [])
+    hours = raw.get("timerHours", 1)
+    if (not isinstance(by_mode, dict) or not set(by_mode) <= set(extras)
+            or not isinstance(dual_keys, list) or len(dual_keys) > len(by_mode)
+            or not all(isinstance(k, str) and k in by_mode for k in dual_keys)
+            or len(dual_keys) != len(set(dual_keys))
+            or type(hours) is not int or not 1 <= hours <= 23):
+        guided.invalid()
     plan = guided.build_plan(config, guided.CLIMATE + ["swing"])
     for extra in extras:
+        if extra in by_mode:
+            # Explicit, exact recordings. No inference that two modes share a
+            # command, or that a second press undoes the first.
+            modes = by_mode[extra]
+            if (not isinstance(modes, list) or not modes or len(modes) > len(config["modes"])
+                    or not all(isinstance(m, str) and m in config["modes"] for m in modes)
+                    or len(modes) != len(set(modes))):
+                guided.invalid()
+            for mode in modes:
+                target = guided.build_plan({**config, "mode": mode}, guided.CLIMATE)[0]["state"]
+                for signal in (("on", "off") if extra in dual_keys else ("press",)):
+                    plan.append({"action": "mode_key", "control": extra, "state": target,
+                                 "signal": signal, **({"hours": hours} if extra == "timer" else {})})
+            continue
         for attempt in (1, 2):
-            plan.append({"action": "extra", "control": extra, "attempt": attempt, "state": {}})
+            target = plan[attempt-1]["state"] if config["limits"][config["mode"]]["step"] else plan[0]["state"]
+            plan.append({"action": "extra", "control": extra, "attempt": attempt, "state": target,
+                         **({"hours": hours} if extra == "timer" else {})})
     return config, plan
 
 
-def _auxiliary(code):
+def _auxiliary(code, control=None, hours=None):
     """Only independent command formats can be replayed as extra keys."""
     word = lg.decode(code)
-    if word is not None:
-        return ("lg", word) if word == 0x88C00A6 else None
     pulses = ac_packets.read_pulses(code)
+    if word is None and pulses:
+        packet = ac.VARIANTS["lg28"].wire.decode(pulses)
+        if packet:
+            word = int.from_bytes(packet, "big")
+    if word is not None:
+        if word == 0x88C00A6 and control in (None, "light"):
+            return ("lg", word)
+        # A fixed relative off timer, never a generic timer toggle.
+        if (word >> 16 == 0x889 and word & 15 == lg.checksum(word)
+                and (control is None or control == "timer" and ((word >> 4) & 4095) == hours * 60)):
+            return ("lg", word)
+        return None
     if not pulses:
         return None
     packet = ac.VARIANTS["midea48"].wire.decode(pulses)
-    if packet and packet.hex() in ("a208ffffff75", "a209ffffff74", "a202ffffff7e"):
+    midea = {"a208ffffff75": "light", "a209ffffff74": "turbo", "a202ffffff7e": "eco"}
+    if packet and packet.hex() in midea and control in (None, midea[packet.hex()]):
         return ("midea", packet)
+    coolix = {"b2e003": "sleep", "b5f5a2": "turbo", "b5f5a5": "light"}
     for key in ext.COOLIX:
         packet = ac.VARIANTS[key].wire.decode(pulses)
-        if (packet and packet[::2].hex() in ("b2e003", "b5f5a2", "b5f5a5")
+        if (packet and packet[::2].hex() in coolix and control in (None, coolix[packet[::2].hex()])
                 and ac._finish(key, packet) == packet):
             return ("coolix", packet)
-    if ac.VARIANTS["lg28"].wire.decode(pulses) == bytes.fromhex("088c00a6"):
-        return ("lg28", 0x88c00a6)
     # A short NEC command with complementary bytes, repeated with a different
     # temperature. Never use a matching pair of long AC frames as a shortcut.
     packet = ac_packets.Wire((9000, 4500), 560, 560, 1690, (4,)).decode(pulses)
@@ -112,7 +149,7 @@ def _separate_swing(key, on, config, plan, slots, base):
 async def inspect(hass, source, config, plan, refs, records):
     """Detect the family only from frames captured by this setup session."""
     size = len(guided.build_plan(config, guided.CLIMATE))
-    codes = await guided.async_codes(hass, source, records)
+    codes = await guided.plan_codes(hass, source, records)
     base = codes[:size]
     result = await guided.analyze(hass, source, config, guided.CLIMATE, records[:size], codes=base)
     slots = [i for i, step in enumerate(plan) if step["action"] == "swing"]
@@ -125,7 +162,7 @@ async def inspect(hass, source, config, plan, refs, records):
             result["blocked"].extend(i+1 for i in slots)
     else:
         first = ac.identify(base[0])
-        separate = bool(first and _separate_swing(*first, config, plan, slots, base))
+        separate = bool(first and all(base[i] for i in slots) and _separate_swing(*first, config, plan, slots, base))
         grouped = [i for i in range(size) if not separate or i not in slots]
         frames = [ac.identify(base[i], off_for=first[0] if first and i == size-1 else None) for i in grouped]
         # A single physical swing key can still transmit two different full
@@ -144,7 +181,14 @@ async def inspect(hass, source, config, plan, refs, records):
             fields = guided.CLIMATE + (["swing"] if slots else [])
             result["blocked"].extend(i+1 for i in slots)
             for i, frame in zip(grouped, frames, strict=True):
-                if frame or lg.decode(base[i]) is not None:
+                # Skipping a climate sample rules out generation. Keep the
+                # remaining exact LG samples only when their full word agrees.
+                intent = plan[i]["action"]
+                word = lg.decode(base[i])
+                exact = (result.get("skipped") and i not in slots and word is not None
+                         and word == lg.climate_word(plan[i]["state"],
+                                                     intent if intent in ("on", "off") else "adjust", config))
+                if not exact and (frame or word is not None):
                     result["blocked"].append(i+1)
             if (first and first[0] in ext.TOGGLE_POWER) or (base[0] and base[0] == base[-1]):
                 result["blocked"].extend((1, size))
@@ -153,12 +197,28 @@ async def inspect(hass, source, config, plan, refs, records):
     if "calibration" in result:
         profile["calibration"] = result["calibration"]
     extras, used = {}, {_auxiliary(code) for code in base} if len(plan) > size else set()
-    for i in range(size, len(plan), 2):
-        command = _auxiliary(codes[i])
-        ok = command and command == _auxiliary(codes[i+1]) and command not in used
-        extras[plan[i]["control"]] = refs[i] if ok else None
+    for i in range(size, len(plan)):
+        step = plan[i]
+        key = step["control"]
+        if step["action"] == "mode_key":
+            # The user selected this mode and explicitly recorded the full
+            # key. Replay it verbatim, without making it a climate sample.
+            mode = step["state"]["mode"]
+            if not refs[i] and (step["signal"] == "press" or
+                                not refs[i + (1 if step["signal"] == "on" else -1)]):
+                continue
+            extras.setdefault(key, {}).setdefault(mode, {})[step["signal"]] = refs[i]
+            continue
+        if step["attempt"] == 2 or not (refs[i] and refs[i+1]):
+            continue
+        command = _auxiliary(codes[i], key, step.get("hours"))
+        ok = command and command == _auxiliary(codes[i+1], key, step.get("hours")) and command not in used
+        extras[key] = refs[i] if ok else None
         if ok:
             used.add(command)
+    if not any(profile["refs"]):
+        # Only additional keys were recorded. No climate references to keep.
+        profile.update(refs=[], blocked=[])
     return guided.restore_profile(profile), extras
 
 
@@ -189,9 +249,12 @@ def make_device(draft, emitter, profile, extras, language):
     def learned(node, ref):
         key = node["id"]
         prefix = presets.entity_slug(emitter["name"] + " " + draft["name"])[:142].rstrip("_") or "ir_pro"
-        entity = "button." + prefix + "_" + (presets.entity_slug(node["name"]) or key)
-        functions.append(dict(key=key, type="button", name=node["name"], icon=node["icon"],
-                              color=node["color"], entity=entity, signal_refs={"press": ref} if ref else {}))
+        kind = "switch" if node["type"] == "dual" else "button"
+        entity = kind + "." + prefix + "_" + (presets.entity_slug(node["name"]) or key)
+        signals = ref if isinstance(ref, dict) else {"press": ref}
+        functions.append(dict(key=key, type=kind, name=node["name"], icon=node["icon"],
+                              color=node["color"], entity=entity,
+                              signal_refs={slot: r for slot, r in signals.items() if r}))
 
     mode = control("Modo" if es else "Mode", "snowflake", "open_group", "#f2b636", type="group", group="mode")
     power = control("Encendido/apagado" if es else "On/off", "power", "power_on", "#6cd9a2",
@@ -225,8 +288,24 @@ def make_device(draft, emitter, profile, extras, language):
     buttons = []
     for key, ref in extras.items():
         spanish, english, icon = EXTRAS[key]
-        node = control(spanish if es else english, icon, color="#fff8ad")
-        learned(node, ref)
+        name = spanish if es else english
+        if key == "timer":
+            hours = next(step["hours"] for step in draft["plan"] if step.get("control") == key)
+            name = ("Apagar en " if es else "Turn off in ") + str(hours) + " h"
+        node = control(name, icon, color="#fff8ad")
+        if isinstance(ref, dict):
+            node.update(type="by_mode", action="open_group", children=[], modeMap={m: m for m in ref})
+            for mode_key, signal in ref.items():
+                label = name + " · " + MODE_NAMES[mode_key][0 if es else 1]
+                child = control(label, icon, color=node["color"], value=mode_key)
+                if "on" in signal:
+                    child.update(type="dual", actions=[
+                        control("Activar" if es else "Activate", icon, color=node["color"]),
+                        control("Desactivar" if es else "Deactivate", icon, color=node["color"])])
+                node["children"].append(child)
+                learned(child, signal)
+        else:
+            learned(node, ref)
         buttons.append(node)
     for i in range(0, len(buttons), 3):
         add_row(buttons[i:i+3])
@@ -235,7 +314,7 @@ def make_device(draft, emitter, profile, extras, language):
         # combinations. Collapse duplicate adjustment samples of the same state.
         seen = set()
         for i, step in enumerate(plan):
-            if i+1 in profile["blocked"] or step["action"] == "swing":
+            if not profile["refs"] or i+1 in profile["blocked"] or step["action"] == "swing":
                 continue
             settings = step["state"]
             intent = "on" if step["action"] in ("on", "off") else "adjust"
@@ -269,4 +348,8 @@ def preview(emitter, device, language, extras, blocked):
             "blocked": blocked, "rows": rows, "states": states, "togglePower": key in ext.TOGGLE_POWER,
             "capabilities": capabilities, "fields": profile["fields"],
             "independent": len(device["functions"]) - len(studio["savedStates"]),
-            "pending": [name for name, ref in extras.items() if not ref]}
+            "pending": [name for name, ref in extras.items() if not ref],
+            "modeKeys": [{"control": key, "mode": mode, "learned": all(signal.values()),
+                          "missing": [side for side, r in signal.items() if not r]}
+                         for key, signals in extras.items() if isinstance(signals, dict)
+                         for mode, signal in signals.items()]}

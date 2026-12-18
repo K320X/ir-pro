@@ -55,6 +55,8 @@ MESSAGES = (
     ("send_mode", "El tipo de envío de la función no es válido.", "The function's send type is invalid."),
     ("editor_row_type", "El tipo de fila del editor no es válido.", "The editor row type is invalid."),
     ("editor_function_type", "El tipo de función del editor no es válido.", "The editor function type is invalid."),
+    ("mode_button_empty", "El botón según modo necesita al menos una señal propia.", "A button by mode needs at least one signal of its own."),
+    ("mode_button_route", "Cada modo debe usar una señal propia o la señal de otro modo del botón.", "Each mode must use its own signal or another mode's signal on this button."),
     ("editor_remote_type", "El tipo de mando del editor no es válido.", "The editor remote type is invalid."),
     ("editor_action_value", "El valor de la acción del editor no es válido.", "The editor action value is invalid."),
     ("stateful_remote_required", "Este dispositivo no es un mando con estados.", "This device is not a remote with states."),

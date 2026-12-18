@@ -121,6 +121,8 @@ const creationFields=new Map();
 const input=(value='')=>({value,textContent:'',attributes:{},setAttribute(name,value){this.attributes[name]=value;},listeners:{},addEventListener(name,callback){this.listeners[name]=callback;}});
 const creationEmitter={id:'creation-emitter',sourceId:'creation-source',name:'IR salón',devices:[]};
 const creationContext={uid:randomUUID,copy:structuredClone,independentStateEffect,model:{version:1,emitters:[creationEmitter]},view:'home',editing:true,esc:String,modalAbort:{signal:{}},$:selector=>creationFields.get(selector),showModal(title,body,buttons,setup){deviceDialog={title,body,buttons};setup?.();},persist(){creationSaves++;},closeModal(){creationCloses++;},render(){creationRenders++;},toast(){},formError(message){throw new Error(message);}};
+creationContext.modalFoot={lastElementChild:{}};
+creationContext.startSetup=(emitter,d)=>{assert.equal(emitter,creationEmitter);creationContext.guided=d;};
 vm.createContext(withLocale(creationContext));
 vm.runInContext(factoryOptions+'\n'+['selectOptions','field'].map(name=>source.split('\n').find(line=>line.trimStart().startsWith('const '+name+' ='))).join('\n')+'\n'+constructors+'\n'+extract('newDevice')+'\n'+extract('renameDevice'),creationContext);
 for(const [index,icon] of ['air-vent','wind','tv'].entries()){
@@ -131,7 +133,13 @@ for(const [index,icon] of ['air-vent','wind','tv'].entries()){
   assert.match(creationFields.get('#template-description').textContent,/Incluye pantalla/);
   creationFields.get('#new-device-icon').value=icon;creationFields.get('#new-device-icon').listeners.change();
   assert.match(creationFields.get('#template-description').textContent,icon==='tv'?/teclado numérico/:/Incluye pantalla/);
-  deviceDialog.buttons.find(button=>button.label==='Crear').run();
+  assert.ok(!deviceDialog.body.includes('new-guide'));
+  assert.equal(creationContext.modalFoot.lastElementChild.hidden,icon==='tv');
+  if(icon!=='tv'){
+    deviceDialog.buttons.find(button=>button.label==='Aprender mando').run();
+    assert.equal(creationContext.guided.icon,icon);assert.equal(creationSaves,index);
+  }
+  deviceDialog.buttons.find(button=>button.label==='Crear mando').run();
   const created=creationEmitter.devices.at(-1);assert.equal(created.icon,icon);assert.equal(created.type,icon==='tv'?'simple':'stateful');assert.equal(creationContext.model.selected,created.id);assert.equal(creationContext.view,'remote');assert.equal(creationContext.editing,false);
   const createdFunctions=exportModel(creationContext.model).emitters[0].devices.at(-1).functions;
   assert.equal(createdFunctions.length,icon==='tv'?17:9);assert.equal(createdFunctions.filter(fn=>fn.state_effect?.swing).length,icon==='tv'?0:8);
@@ -291,6 +299,31 @@ vm.runInContext(clampDefinition+'\n'+options+'\n'+modeDefinition+'\n'+extract('b
 const stateRemote={type:'stateful',state:{power:false,mode:'heat',temperature:24,fan:'auto',swing:'off'}};
 const stateFolder={id:'folder',type:'group',group:'fan',name:'Mi ventilador',icon:'settings',color:'#ad68cb',showName:true,fanSpeedCount:5};
 symbolContext.d=stateRemote;symbolContext.b=stateFolder;symbolContext.r={id:'row'};
+{
+ const key={id:'jet',name:'Jet',showName:true,icon:'zap',color:'#ffdd99',type:'by_mode',modeMap:{cool:'cool',heat:'heat',dry:'cool'},
+   children:['cool','heat'].map(value=>({value,id:value,type:'button',action:'learned',signals:{press:true},signal_refs:{press:value}}))};
+ const runtime={independentSending:false,signalBusy:false,disposed:false,d:stateRemote,b:key,independentStateEffect,render(){},toast(){},
+   queuePhysical:callback=>callback(),api:{call:async(action,data)=>{assert.equal(action,'press');calls.push(data.function_key);return {on:calls.length%2===1};}}};
+ const calls=[];
+ vm.createContext(withLocale(runtime));vm.runInContext(extract('executeAction'),runtime);
+ symbolContext.b=key;
+ const html=()=>vm.runInContext('buttonHTML(d,b,r,0)',symbolContext);
+ const press=()=>vm.runInContext('executeAction(d,b)',runtime);
+ for(const mode of ['cool','cool','heat','dry','fan','auto']){
+   stateRemote.state.mode=mode;const allowed=!!key.modeMap[mode];
+   assert.equal(html().includes(' disabled'),!allowed);assert.equal(await press(),allowed);
+ }
+ assert.deepEqual(calls,['cool','cool','heat','cool']);
+ symbolContext.editing=true;assert.ok(!html().includes(' disabled'));symbolContext.editing=false;
+ const child=key.children[0];stateRemote.state.mode='cool';
+ Object.assign(child,{type:'dual',signals:{on:true},signal_refs:{on:'1'}});
+ assert.match(html(),/ disabled/);assert.equal(await press(),false);
+ child.signals.off=true;child.signal_refs.off='2';
+ assert.equal(await press(),true);assert.match(html(),/aria-pressed="true"/);
+ stateRemote.state.mode='dry';assert.equal(await press(),true);assert.match(html(),/aria-pressed="false"/);
+ assert.deepEqual(calls,['cool','cool','heat','cool','cool','cool']);
+ symbolContext.b=stateFolder;
+}
 const originalFolder=JSON.stringify(stateFolder);
 const symbol=()=>vm.runInContext('buttonSymbol(d,b)',symbolContext);
 assert.equal(symbol(),'auto');

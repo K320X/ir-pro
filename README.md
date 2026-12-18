@@ -46,15 +46,21 @@ The interface follows the Home Assistant user's language: **English and Spanish*
 
 ### Set up a new air conditioner
 
-Open **Add device**, select either AC icon and check **Set up with the original remote**. Choose the actual modes, temperature limits, speeds and vane positions. Aim only for each final key press. Review the proposed layout, independent actions and number of complete states before creating the remote. Existing remotes keep their settings and entity IDs.
+Open **Add device** and select either AC icon. Choose **Create remote** for the usual template or **Learn remote** to set up the actual modes, temperature limits, speeds and vane positions. Aim only for each final key press. Use **Previous step** to repeat a capture or **Skip step** to continue. Review the proposed layout, independent actions and number of complete states before creating the remote. Existing remotes keep their settings and entity IDs.
 
 The [profile table](docs/protocols.md) lists 38 capture profiles, including submodels and repeated signals. The guide recognizes specific LG, Gree, Midea, Haier, AUX/Electra, Daikin, Mitsubishi Electric, TCL, Panasonic, Samsung, Mitsubishi Heavy, Fujitsu/General, Toshiba, Carrier, Hisense/Kelon, Whirlpool, Hitachi, Sharp, Kelvinator and Coolix formats. Compatible Electrolux YAL1F packets use the Gree profile. Additional keys that cannot be isolated stay pending. Test the actual appliance before using automations.
 
 IR Pro verifies Home Assistant registrations and availability after setup or duplication. **Check again** refreshes the counts without making a second copy.
 
+### Button by mode
+
+Select **Button by mode** in the control editor. For Jet Mode, choose **One action**, record a signal in Cool and another in Heat, and leave the other modes unassigned. Each press repeats the signal for the current mode. The button is greyed out in unassigned modes. You can explicitly reuse a signal across modes if the appliance supports it.
+
+Choose **Dual action** to learn separate activation and deactivation commands for each mode. One action creates a `button` entity for each dedicated signal. A pair creates a `switch` entity and requires both recordings. Only entities mapped to the mode shown in IR Pro are available. Each press replays the exact recording, including any temperature or fan settings sent by the original remote. IR Pro cannot confirm the resulting appliance state.
+
 ### Guided learning for an existing LG remote
 
-Open **Guided learning** under **Current state**. Set up power, mode, temperature and fan as remote settings. Use independent swing for the LG2 test. No brand entry is required.
+Open **Guided learning** under **Current state**. Select **Set up remote** to review limits or **Start** to begin listening. Set up power, mode, temperature and fan as remote settings. Use independent swing for the LG2 test. No brand entry is required.
 
 1. Choose Cool or Heat with whole-degree steps and three or five fan speeds for LG2 detection. Set automatic fan, fixed swing positions, continuous movement and stop to match your remote. The total is shown before you start.
 2. Select **Start**. Prepare changes while facing away from the receiver. Point at the receiver only for the requested press. Repeat **Previous step** as often as needed. A green flash confirms reception only.
@@ -80,7 +86,7 @@ Existing recordings keep their IDs and commands. A matching learned power button
 
 ### Learn a complete state
 
-The default range in Heat, Cool and Auto is **16–30 °C**. Use **Guided learning → Save limits** for other ranges or half-degree steps, including different limits per mode. Dry and Fan have no target temperature. Only choose settings supported by the physical remote. Saved signals and entity IDs stay intact.
+The default range in Heat, Cool and Auto is **16–30 °C**. Use **Set up remote → Save limits** to change the range or select half-degree steps per mode without repeating the guide. Dry and Fan have no target temperature. Only choose settings supported by the physical remote. Saved signals and entity IDs stay intact.
 
 1. Set the desired combination in IR Pro, for example **Heat · 24 °C · Fan 3**. Configure the same settings on the original remote.
 2. Select **Learn state**. The suggested state name is editable.

@@ -12,6 +12,12 @@
     }
   },
   "exceptions": {
+    "mode_button_empty": {
+      "message": "A button by mode needs at least one signal of its own."
+    },
+    "mode_button_route": {
+      "message": "Each mode must use its own signal or another mode's signal on this button."
+    },
     "incomplete_copy": {
       "message": "Some signals could not be read from the original remote. No partial copy was created."
     },

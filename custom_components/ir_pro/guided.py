@@ -102,6 +102,22 @@ def build_plan(config: dict, fields: list) -> list:
     return plan
 
 
+def validate_refs(refs, plan):
+    """Keep a slot for every step. Only null can denote an explicit skip."""
+    if not isinstance(refs, list) or len(refs) != len(plan):
+        invalid()
+    captured = [r for r in refs if r is not None]
+    if (not captured or not all(isinstance(r, str) and re.fullmatch(r"[0-9a-f]{32}", r)
+                                for r in captured) or len(set(captured)) != len(captured)):
+        invalid()
+
+
+async def plan_codes(hass, source, records):
+    """Never look up a missing command, or shift later recordings into its slot."""
+    codes = iter(await async_codes(hass, source, [r for r in records if r is not None]))
+    return [next(codes) if r is not None else None for r in records]
+
+
 def read_codes(path, records):
     """Read only the native commands we know, keeping snapshots independent."""
     data = {}
@@ -144,13 +160,14 @@ async def analyze(hass, source, config, fields, records, *, codes=None):
     plan = build_plan(config, fields)
     result = {"protocol": "manual", "mismatch": [], "total": len(plan)}
     if codes is None:
-        codes = await async_codes(hass, source, records)
+        codes = await plan_codes(hass, source, records)
     words = [lg.decode(code) for code in codes]
     compatible = (fields == CLIMATE and config["mode"] in ("cool", "heat")
                   and config["limits"][config["mode"]]["step"] == 1
                   and config["count"] in lg.FAN_CODES)
     comparable = 0
-    unsafe = []
+    skipped = [i for i, record in enumerate(records, 1) if record is None]
+    unsafe = skipped.copy()
     for index, (sample, word) in enumerate(zip(plan, words, strict=True)):
         action = sample["action"]
         if action == "swing" and fields == CLIMATE:
@@ -180,6 +197,7 @@ async def analyze(hass, source, config, fields, records, *, codes=None):
         result["protocol"] = "lg2"
     # Unknown packets can be saved as-is. Suppress conflicting decoded
     # packets, without rejecting unreadable but valid native captures.
+    result["skipped"] = skipped
     result["blocked"] = sorted(set(unsafe + [i for i in result["mismatch"] if words[i-1] is not None]))
     return result
 
@@ -199,13 +217,17 @@ def restore_profile(profile):
     exact_only = profile.get("protocol") == "manual" and "modes" in config and refs == []
     plan = build_plan(config, fields)
     if (profile.get("protocol") not in ("manual", "lg2", *ac_protocols.VARIANTS) or type(profile.get("enabled")) is not bool
-            or not isinstance(refs, list) or not exact_only and len(refs) != len(plan)
-            or not all(isinstance(ref, str) and re.fullmatch(r"[0-9a-f]{32}", ref) for ref in refs)
-            or len(set(refs)) != len(refs)):
+            or not isinstance(refs, list)):
         invalid()
+    if not exact_only:
+        validate_refs(refs, plan)
     blocked = profile.get("blocked", [])
     if not isinstance(blocked, list) or not all(type(i) is int and 1 <= i <= len(refs) for i in blocked):
         invalid()
+    for i, ref in enumerate(refs, 1):
+        if ref is None and (i not in blocked or (profile["protocol"] != "manual"
+                             and not (profile["protocol"] == "lg2" and plan[i-1]["action"] == "swing"))):
+            invalid()
     clean = {**make_profile(config, fields, refs, profile), "enabled": profile["enabled"]}
     if clean["protocol"] in ac_protocols.VARIANTS:
         clean["calibration"] = profile.get("calibration")

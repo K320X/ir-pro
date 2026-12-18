@@ -8,6 +8,9 @@ const swing={type:'group',group:'swing',swingPositionCount:6,swingAuto:true,swin
 const state={mode:'cool',power:true,temperature:24,fan:'low',swing:'off'};
 const d={type:'stateful',id:'remote',name:'AC',rows:[{type:'buttons',cells:[fan,swing]}],state};
 const config=initialGuide(d);
+const toggle=initialGuide({...d,guide:{config:{...config,toggle:true,positions:0}},
+  rows:[{type:'buttons',cells:[fan,{type:'button',action:'swing',sendMode:'independent'}]}]});
+assert.ok(toggle.toggle&&toggle.continuous&&toggle.stop&&toggle.positions===0);
 assert.equal(stepCount(config),15);
 assert.equal(stepCount({...config,mode:'dry',positions:0,count:1,automatic:false}),4);
 assert.ok(!icon('fan-speed-1-1').includes('NaN'));
@@ -47,6 +50,10 @@ const imported=importModel(wire).emitters[0].devices[0];
 assert.deepEqual(imported.limits,d.limits);
 assert.equal(guideStatus(imported),'Ajuste aprendido');
 assert.equal(stepCount({...config,extras:['light','eco']}),19);
+const routed={...config,extras:['light','turbo'],extraModes:{turbo:['cool','heat']}};
+assert.equal(stepCount(routed),19);
+assert.equal(stepCount({...routed,dualExtras:['turbo']}),21);
+assert.equal(stepCount({...routed,extraModes:{turbo:['heat']}}),18);
 const combined=structuredClone(d);
 combined.rows[0].cells[1].sendMode='settings';
 combined.guide={enabled:true,config:{...config,modes:['cool','dry']},protocol:'gree64',label:'Gree 64',

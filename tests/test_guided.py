@@ -120,6 +120,29 @@ class GuidedTests(unittest.IsolatedAsyncioTestCase):
     async def run_guide(self, operation, protocol=None):
         return await self.manager.async_guided(DEVICE, 1, operation, options(), self.refs, protocol, "es")
 
+    async def test_skip_missing_step_and_preserve_existing_profile(self):
+        skipped = self.refs[:]
+        skipped[1] = None
+        result = await self.manager.async_guided(DEVICE, 1, "review", options(), skipped)
+        self.assertEqual(result["skipped"], [2])
+        self.assertEqual(result["protocol"], "manual")
+        self.assertIn(2, result["blocked"])
+        await self.run_guide("apply", "lg2")
+        before = deepcopy(self.manager.model)
+        result = await self.manager.async_guided(DEVICE, 2, "review", options(), skipped)
+        self.assertEqual(result["protocol"], "lg2")
+        repeated = skipped[:]
+        repeated[0] = self.refs[1]
+        with self.assertRaises(error):
+            await self.manager.async_guided(DEVICE, 2, "review", options(), repeated)
+        changed = options(mode="heat")
+        result = await self.manager.async_guided(DEVICE, 2, "review", changed, skipped)
+        self.assertFalse(result["canApply"])
+        with self.assertRaises(error):
+            await self.manager.async_guided(DEVICE, 2, "apply", changed, skipped, "manual")
+        self.assertEqual(self.manager.model, before)
+        self.assertFalse(self.hass.services.calls)
+
     async def test_native_reads_are_off_loop_and_never_lose_private_snapshots(self):
         source = self.hass.er.async_get(SOURCE)
         native = self.manager.signals[self.refs[0]]
@@ -816,7 +839,9 @@ class GuidedTests(unittest.IsolatedAsyncioTestCase):
     async def test_custom_limits_survive_reload_with_historical_entities_and_no_profile(self):
         config = options(split=True)
         config["limits"]["cool"] = {"low": 14, "high": 22, "step": 0.5}
-        result = await self.manager.async_guided(DEVICE, 1, "limits", config)
+        with self.assertRaises(error):
+            await self.manager.async_guided(DEVICE, 1, "limits", {"limits": {}})
+        result = await self.manager.async_guided(DEVICE, 1, "limits", {"limits": config["limits"]})
         studio = get_studio(result["model"])
         self.assertNotIn("guide", studio)
         self.assertEqual(studio["state"]["temperature"], 22)

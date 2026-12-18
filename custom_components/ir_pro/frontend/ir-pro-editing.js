@@ -54,7 +54,7 @@ export function createControlEditor(original,makeId) {
 
 export function controlNeedsState(node) {
   if(!node||typeof node!=='object')return false;
-  return node.type==='display'||node.action==='send_state'||!!independentStateEffect(node)||!!linkedActionEffect(node)||
+  return node.type==='display'||node.type==='by_mode'||node.action==='send_state'||!!independentStateEffect(node)||!!linkedActionEffect(node)||
     node.type==='group'&&['mode','fan','swing'].includes(node.group)||
     node.type==='dual'&&(node.actions||[]).some(side=>side.action==='send_state'||!!linkedActionEffect(side))||
     descendants(node).some(controlNeedsState);

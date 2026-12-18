@@ -67,7 +67,7 @@ export function independentStateEffect(node) {
 }
 const nodes=device=>{
   const result=[];
-  const visit=node=>{if(!node)return;result.push(node);if(node.type==='group'&&node.group==='custom')(node.children||[]).forEach(visit);(node.independentActions||[]).forEach(visit);(node.learnedActions||[]).forEach(visit);};
+  const visit=node=>{if(!node)return;result.push(node);if(node.type==='by_mode'||node.type==='group'&&node.group==='custom')(node.children||[]).forEach(visit);(node.independentActions||[]).forEach(visit);(node.learnedActions||[]).forEach(visit);};
   (device.rows||[]).filter(row=>row.type==='buttons').forEach(row=>(row.cells||[]).forEach(visit));
   return result;
 };

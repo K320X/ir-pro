@@ -22,7 +22,7 @@ from .errors import IRProError
 from .localization import normalize_language
 from .studio import (
     active_controlled_fields, apply_state_effect, independent_action_owner,
-    learned_action_owner, learned_action_signature, record_configuration_key,
+    learned_action_owner, learned_action_signature, mode_allows, record_configuration_key,
     record_fields, scoped_configuration_key, sync_studio, validate_controlled_fields,
 )
 from .validation import ENTITY, signal_is_learned, validate_model
@@ -289,13 +289,15 @@ class IRProManager:
         found = self.find_function(key)
         if not found:
             return False
-        emitter, _, function = found
+        emitter, device, function = found
         try:
             self._source(emitter["sourceId"])
         except IRProError:
             return False
         if key in self._presets:
             return True
+        if not mode_allows(device.get("studio", {}), key):
+            return False
         required = ("press",) if function["type"] == "button" else ("on", "off")
         return all(self._learned_reference(function, emitter["sourceId"], signal) for signal in required)
 
@@ -654,7 +656,7 @@ class IRProManager:
             online = True
         keys = {fn["key"]: fn["type"] for fn in device["functions"]}
         keys.update({key: "button" for key, row in self._presets.items() if row["device_id"] == device_id})
-        registered = disabled = ready = 0
+        registered = disabled = ready = inactive = 0
         for key, kind in keys.items():
             entity_id = self.registry.async_get_entity_id(kind, DOMAIN, key)
             row = self.registry.async_get(entity_id) if entity_id else None
@@ -665,11 +667,15 @@ class IRProManager:
             if row.disabled_by:
                 disabled += 1
                 continue
+            if key not in self._presets and not mode_allows(device.get("studio", {}), key):
+                inactive += 1
+                continue
             state = self.hass.states.get(entity_id)
             if (online and state is not None and state.state != "unavailable"
                     and (key in self._presets or self.function_available(key))):
                 ready += 1
-        return dict(total=len(keys), registered=registered, disabled=disabled, ready=ready)
+        return dict(total=len(keys), registered=registered, disabled=disabled, ready=ready,
+                    **({"inactive": inactive} if inactive else {}))
 
     async def async_setup_remote(self, draft, msg):
         """Plan or atomically add one device, never reconfigure a saved device."""
@@ -703,13 +709,12 @@ class IRProManager:
                     or time.monotonic() >= draft["expires"] or msg["operation"] not in ("review", "apply")):
                 guided.invalid()
             refs = msg.get("refs")
-            if (not isinstance(refs, list) or len(refs) != len(draft["plan"])
-                    or not all(isinstance(r, str) and r in draft["records"] for r in refs)
-                    or len(refs) != len(set(refs))):
+            guided.validate_refs(refs, draft["plan"])
+            if any(r is not None and r not in draft["records"] for r in refs):
                 guided.invalid()
             source, _ = self._source(draft["source"])
             language = normalize_language(msg.get("language"))
-            captured = [draft["records"][ref] for ref in refs]
+            captured = [draft["records"][ref] if ref is not None else None for ref in refs]
             profile, extras = await setup_guide.inspect(self.hass, source, draft["config"], draft["plan"], refs, captured)
             if not draft or self._closing:
                 guided.invalid()
@@ -719,10 +724,12 @@ class IRProManager:
             target = setup_guide.make_device(draft, emitter, profile, extras, language)
             emitter["devices"].append(target)
             records = dict(self.signals)
-            records.update((ref, draft["records"][ref]) for ref in target["studio"]["guide"]["refs"])
+            records.update((ref, draft["records"][ref]) for ref in target["studio"]["guide"]["refs"] if ref)
             for fn in target["functions"]:
-                for ref in fn["signal_refs"].values():
-                    records[ref] = dict(draft["records"][ref], function_key=fn["key"])
+                for side, ref in fn["signal_refs"].items():
+                    # The draft receiver captures neutral samples. Bind each to
+                    # the server-planned side only when building the candidate.
+                    records[ref] = dict(draft["records"][ref], function_key=fn["key"], signal=side)
             # Only a server-built device can pass through the loading path.
             candidate, notices = validate_model(model, self.model, set(), records,
                                                  set(self.registry.entities), loading=True)
@@ -756,7 +763,7 @@ class IRProManager:
             source_id = emitter["sourceId"]
             fields = active_controlled_fields(studio, True)
             if operation == "limits":
-                limits = guided.options(config)["limits"]
+                limits = guided.validate_limits(config.get("limits") if isinstance(config, dict) else None)
                 model = deepcopy(self.model)
                 target = next(d for e in model["emitters"] for d in e["devices"] if d["id"] == device_id)
                 target["studio"]["limits"] = limits
@@ -777,11 +784,22 @@ class IRProManager:
                 plan = guided.build_plan(config, fields)
                 if operation == "plan":
                     return {"plan": plan}
-                if (operation not in ("review", "apply") or not isinstance(refs, list)
-                        or len(refs) != len(plan) or not all(isinstance(ref, str) for ref in refs)
-                        or len(set(refs)) != len(refs)):
+                if operation not in ("review", "apply"):
                     guided.invalid()
-                records = [self._guide_record(ref, source_id, device_id) for ref in refs]
+                guided.validate_refs(refs, plan)
+                previous = studio.get("guide")
+                if previous and None in refs:
+                    # Preserve a previously validated sample only in the same slot
+                    # of an identical plan. Do not mix different calibrations.
+                    if (previous["config"] == config and previous["fields"] == fields
+                            and len(previous["refs"]) == len(plan)):
+                        refs = [new or old for new, old in zip(refs, previous["refs"], strict=True)]
+                        guided.validate_refs(refs, plan)
+                    elif previous["refs"]:
+                        if operation == "review":
+                            return {"canApply": False}
+                        guided.invalid()
+                records = [self._guide_record(ref, source_id, device_id) if ref else None for ref in refs]
                 source, _ = self._source(source_id)
                 result = await guided.analyze(self.hass, source, config, fields, records)
                 if operation == "review":

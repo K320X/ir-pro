@@ -46,10 +46,10 @@ La interfaz sigue el idioma del usuario de Home Assistant. Está disponible en *
 
 ### Configurar un aire acondicionado nuevo
 
-En **Añadir dispositivo**, elige cualquiera de los dos iconos de aire acondicionado y marca **Configurar con el mando original**. Si prefieres empezar con la plantilla habitual, deja la casilla desmarcada. Los mandos que ya utilizas conservan sus perfiles y sus identificadores.
+En **Añadir dispositivo**, elige cualquiera de los dos iconos de aire acondicionado. **Crear mando** abre la plantilla habitual. **Aprender mando** permite configurarlo con el mando físico antes de crearlo. Los mandos que ya utilizas conservan sus perfiles y sus identificadores.
 
 1. Indica los modos, los límites, las velocidades y las posiciones reales. Para empezar, selecciona Frío o Calor. Desactiva los temporizadores y las funciones especiales del mando original.
-2. Apunta al receptor solo al hacer la última pulsación de cada paso. Usa **Paso anterior** para repetir una captura.
+2. Apunta al receptor solo al hacer la última pulsación de cada paso. Usa **Paso anterior** para repetir una captura u **Omitir paso** para continuar. Si omites la primera de dos comprobaciones de una misma tecla, se omite también la segunda. Para el temporizador, selecciona el apagado dentro del plazo indicado y apunta al pulsar **SET**. Si solo puedes elegir una hora del reloj, omite esa prueba.
 3. Revisa las combinaciones y las acciones independientes. Cada posición se incluye en el estado si el mando la envía junto con el resto de ajustes. Las teclas adicionales que no se hayan podido aislar quedan pendientes. Puedes editar o quitar cualquier tecla después.
 4. Pulsa **Crear mando**. IR Pro comprueba cuántas entidades se han registrado y cuántas están disponibles para automatizaciones. La comprobación también se hace al duplicar un mando guiado. Si falta alguna, espera a que termine el registro y pulsa **Volver a comprobar**.
 
@@ -57,9 +57,15 @@ En **Añadir dispositivo**, elige cualquiera de los dos iconos de aire acondicio
 
 El ejemplo utiliza señales sintéticas. La [tabla de protocolos y límites](protocols.md) recoge 38 perfiles de captura, incluidas variantes y señales repetidas. La guía identifica formatos concretos de LG, Gree, Midea, Haier, AUX/Electra, Daikin, Mitsubishi Electric, TCL, Panasonic, Samsung, Mitsubishi Heavy, Fujitsu/General, Toshiba, Carrier, Hisense/Kelon, Whirlpool, Hitachi, Sharp, Kelvinator y Coolix. Los Electrolux YAL1F compatibles usan el perfil Gree. Si las señales no coinciden, revisa el resultado parcial antes de guardarlo. La guía no genera combinaciones para protocolos desconocidos. Comprueba la respuesta física del equipo antes de usarlo en automatizaciones.
 
+### Botón según modo
+
+En **Editar función**, elige **Botón según modo**. Por ejemplo, para Jet Mode selecciona **Una acción**, aprende una señal en Frío y otra en Calor y deja el resto en **Sin acción**. Cada pulsación repite la señal del modo actual. El botón queda en gris en los demás modos. Si tu equipo admite la misma señal en varios modos, puedes compartirla de forma explícita.
+
+**Doble acción** permite grabar la activación y la desactivación por separado en cada modo. Una acción crea una entidad `button` por señal propia. Una pareja crea una entidad `switch` y necesita ambas grabaciones para funcionar. Solo están disponibles las entidades que corresponden al modo que muestra IR Pro. Cada pulsación reproduce lo grabado, incluidos los ajustes de temperatura o ventilación que el mando físico haya enviado. IR Pro no puede confirmar cómo queda el equipo después.
+
 ### Aprendizaje guiado de un mando LG existente
 
-En **Estado actual**, abre **Aprendizaje guiado**. Configura encendido, modo, temperatura y ventilador como ajustes del mando. Para la prueba LG2 usa oscilación independiente. No hace falta escribir la marca.
+En **Estado actual**, abre **Aprendizaje guiado**. Antes de iniciar la escucha puedes revisar **Configurar mando** o pulsar **Empezar**. Configura encendido, modo, temperatura y ventilador como ajustes del mando. Para la prueba LG2 usa oscilación independiente. No hace falta escribir la marca.
 
 1. Para detectar LG2 elige Frío o Calor con pasos de 1 °C y tres o cinco velocidades. Indica si el ventilador tiene automático, cuántas posiciones fijas hay y si admite oscilación continua y parada. Verás el total de pasos antes de empezar.
 2. Pulsa **Empezar**. Prepara los cambios apuntando hacia otro lado y apunta al receptor solo en la última pulsación. Puedes repetir **Paso anterior** tantas veces como quieras. El destello verde indica que se ha recibido una señal.
@@ -85,7 +91,7 @@ En los perfiles de Hisense/Kelon y Whirlpool con encendido alterno, la guía cre
 
 ### Aprender un estado completo
 
-El intervalo inicial en Calor, Frío y Automático es de **16 a 30 °C**. En **Aprendizaje guiado → Guardar límites** puedes cambiarlo, usar medios grados y definir límites por modo. Deshumidificar y Ventilación funcionan sin temperatura objetivo. Elige valores que admita tu mando físico. Los estados que ya guardaste conservan sus señales e identificadores.
+El intervalo inicial en Calor, Frío y Automático es de **16 a 30 °C**. En **Configurar mando → Guardar límites** puedes cambiarlo, usar medios grados y definir límites por modo sin repetir el aprendizaje. Deshumidificar y Ventilación funcionan sin temperatura objetivo. Elige valores que admita tu mando físico. Los estados que ya guardaste conservan sus señales e identificadores.
 
 1. Prepara la combinación en IR Pro, por ejemplo **Calor · 24 °C · Ventilador 3**, y configura lo mismo en el mando original.
 2. Pulsa **Aprender estado**. El nombre sugerido se puede modificar.

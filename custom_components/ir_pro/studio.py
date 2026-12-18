@@ -99,6 +99,18 @@ def apply_state_effect(state: dict, effect: dict, limits=None) -> dict:
     return dict(effect)
 
 
+def mode_allows(studio: dict, function_key: str) -> bool:
+    """Apply the same mode restriction to panel actions and HA entities."""
+    def allows(node):
+        if node["type"] == "by_mode":
+            for child in node["children"]:
+                if child["id"] == function_key:
+                    return node["modeMap"].get(studio["state"]["mode"]) == child["value"]
+        return all(allows(child) for child in node.get("children", []))
+
+    return all(allows(node) for row in studio.get("rows", []) for node in row.get("cells", []) if node)
+
+
 def independent_action_owner(studio: dict, function_key: str) -> tuple[dict, dict] | None:
     def visit(node: dict):
         for child in node.get("independentActions", []):
@@ -402,7 +414,7 @@ def validate_studio(value: Any, functions: list[dict], icons: set[str], current:
         result = action(raw)
         result.update(id=identity(raw.get("id")), type=raw.get("type", "button"))
         previous = previous_nodes.get(result["id"], {})
-        if result["type"] not in ("button", "dual", "group"):
+        if result["type"] not in ("button", "dual", "group", "by_mode"):
             _fail("El tipo de función del editor no es válido.")
         send_mode = raw.get("sendMode", previous.get("sendMode", "settings"))
         if send_mode not in ("settings", "independent") or (studio["type"] == "simple" and send_mode != "settings"):
@@ -415,6 +427,26 @@ def validate_studio(value: Any, functions: list[dict], icons: set[str], current:
                 _fail("El botón de doble acción necesita dos acciones.")
             result["actions"] = [action(side) for side in actions]
             result["activeSide"] = _integer(raw.get("activeSide", 0), 0, 1, "La acción visible")
+        if result["type"] == "by_mode":
+            # Routes point directly to owned recordings, never to another route
+            # or to an arbitrary function on this (or another) remote.
+            children, routes = raw.get("children"), raw.get("modeMap")
+            if (studio["type"] != "stateful" or send_mode != "settings"
+                    or not isinstance(routes, dict) or not set(routes) <= MODES
+                    or not isinstance(children, list) or not 1 <= len(children) <= len(MODES)):
+                _fail("El botón según modo necesita al menos una señal propia.")
+            children = [node(child, depth + 1) for child in children]
+            owned = {child["value"] for child in children}
+            if (not owned <= MODES or len(owned) != len(children)
+                    or len({child["type"] for child in children}) != 1
+                    or any(child["type"] not in ("button", "dual") or child["action"] != "learned"
+                           or any(side["action"] != "learned" for side in child.get("actions", []))
+                           or child.get("state_effect") or child.get("independentActions") or child.get("learnedActions")
+                           or child.get("sendMode") == "independent" for child in children)
+                    or any(routes.get(mode) != mode for mode in owned)
+                    or any(not isinstance(target, str) or target not in owned for target in routes.values())):
+                _fail("Cada modo debe usar una señal propia o la señal de otro modo del botón.")
+            result.update(action="open_group", modeMap=dict(routes), children=children)
         if result["type"] == "group":
             kind = raw.get("group")
             if kind not in ("mode", "fan", "swing", "custom") or (studio["type"] == "simple" and kind != "custom"):
@@ -462,7 +494,7 @@ def validate_studio(value: Any, functions: list[dict], icons: set[str], current:
                 _fail("La identidad de una acción existente se conserva.")
             result["action_index"] = action_index
         retained = raw.get("independentActions", previous.get("independentActions", []))
-        if not isinstance(retained, list) or len(retained) > 100 or (retained and (studio["type"] != "stateful" or independent or learned)):
+        if not isinstance(retained, list) or len(retained) > 100 or (retained and (studio["type"] != "stateful" or independent or learned or result["type"] == "by_mode")):
             _fail("Las acciones independientes de la carpeta no son válidas.")
         if retained or "independentActions" in raw or "independentActions" in previous:
             result["independentActions"] = [node(child, depth + 1, independent=True) for child in retained]
