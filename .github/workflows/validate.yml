@@ -42,14 +42,13 @@ jobs:
       - run: node tests/frontend-guided.mjs
       - run: python scripts/build_release.py
   hacs:
-    name: HACS custom repository
+    name: HACS
     runs-on: ubuntu-latest
     steps:
       - uses: hacs/action@main
         with:
           category: integration
           comment: false
-          ignore: brands
   hassfest:
     name: Hassfest
     runs-on: ubuntu-latest

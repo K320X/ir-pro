@@ -109,8 +109,20 @@ class WebSocketTests(unittest.IsolatedAsyncioTestCase):
                 connection.send_result.assert_not_called()
                 self.assertEqual(connection.send_error.call_args.args[1], "permission_denied")
 
-    async def test_authenticated_nonadmin_can_read_without_hardware_calls(self):
-        connection = self.connection()
+    async def test_nonadmin_cannot_read_the_model_entity_list_or_subscribe(self):
+        for command in (self.websocket.ws_get, self.websocket.ws_state_entities, self.websocket.ws_subscribe):
+            with self.subTest(command=command.__name__):
+                connection = self.connection()
+                await command(self.hass, connection, {"id": 9, "device_id": "remote"})
+                self.assertEqual(connection.send_error.call_args.args[1], "permission_denied")
+                self.assertFalse(connection.subscriptions)
+                connection.send_result.assert_not_called()
+        self.manager.envelope.assert_not_called()
+        self.manager.async_state_entities.assert_not_awaited()
+        self.manager.async_add_listener.assert_not_called()
+
+    async def test_admin_can_read_without_hardware_calls(self):
+        connection = self.connection(admin=True)
         await self.websocket.ws_get(self.hass, connection, {"id": 9})
         self.manager.envelope.assert_called_once_with()
         connection.send_result.assert_called_once_with(9, {"revision": 1})
@@ -286,13 +298,19 @@ class WebSocketTests(unittest.IsolatedAsyncioTestCase):
         })
         self.manager.async_send_state.assert_awaited_once_with("device", {"power": True}, controlled_fields=fields)
 
-    async def test_authenticated_subscription_only_reads_and_can_unsubscribe(self):
-        connection = self.connection()
+    async def test_admin_subscription_stops_disclosing_data_after_revocation(self):
+        connection = self.connection(admin=True)
         await self.websocket.ws_subscribe(self.hass, connection, {"id": 13})
         self.manager.async_add_listener.assert_called_once()
         connection.send_result.assert_called_once_with(13, {"subscribed": True})
         listener = self.manager.async_add_listener.call_args.args[0]
         listener()
+        connection.send_event.assert_called_once_with(13, {"revision": 1})
+        connection.user.is_admin = False
+        listener()
+        connection.user = None
+        listener()
+        self.manager.envelope.assert_called_once_with()
         connection.send_event.assert_called_once_with(13, {"revision": 1})
         connection.subscriptions[13]()
         self.manager.async_add_listener.return_value.assert_called_once()

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.1 (Unreleased)
+
+- Include standard and high-resolution integration icons, Marketplace categories and infrared connectivity. Run HACS validation with all checks enabled.
+- Restrict the panel WebSocket API to administrators, including subscriptions. Standard buttons and switches retain Home Assistant permissions.
+- Use the current device metadata API and localize the virtual remote model. Preserve learned signals, guided profiles, existing entity IDs and the storage format.
+- Register large sets of buttons in batches. Look up ambient readings by device and move storage serialization off the event loop.
+- Handle unrecognized Broadlink storage formats conservatively and keep raw commands out of service diagnostics. Document installation, recovery and local data handling in English and Spanish.
+
 ## 1.4.0
 
 - Add 27 AC capture profiles for new remotes, bringing the guide to 38 including submodels and repeated transmissions. See the [compatibility table](https://github.com/K320X/ir-pro/blob/v1.4.0/docs/protocols.md) for supported formats, ranges, modes and fan speeds.

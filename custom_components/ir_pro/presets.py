@@ -92,7 +92,7 @@ def buttons(emitter, device, language, registered):
         key = f"preset:{device['id']}:{intent + ':' if intent else ''}{suffix}"
         # Never withdraw an automation already in use when a user explicitly
         # adds a separate learned command after the guide was activated.
-        if key not in registered and scoped_configuration_key(
+        if captured and key not in registered and scoped_configuration_key(
                 {**studio["state"], **settings}, fields, extended=True) in captured:
             continue
         name, icon = _label(settings, language == "es")
@@ -104,5 +104,5 @@ def buttons(emitter, device, language, registered):
             **({"intent": intent} if intent else {}),
             "key": key, "type": "button",
             "device_id": device["id"], "name": name, "icon": icon,
-            "entity": f"button.{prefix}_{entity_slug(name)}", "settings": settings,
+            "entity": registered.get(key) or f"button.{prefix}_{entity_slug(name)}", "settings": settings,
         }

@@ -1,5 +1,6 @@
 """Protocol and Home Assistant boundary tests for new AC setup. Synthetic IR only."""
 
+import asyncio
 from copy import deepcopy
 from types import SimpleNamespace
 import unittest
@@ -52,7 +53,13 @@ def samples(key, config):
         else:
             vane = ac.vane(key, seed)
             if action == "swing":
-                vane = {"auto": 65, "off": 0, "position_1": 2, "position_2": 3}[state["swing"]]
+                if key == "mitsubishi144":
+                    direction = state["swing"]
+                    vane = int(direction[-1]) if direction.startswith("position_") else (
+                        7 if direction == "auto" else vane
+                    )
+                else:
+                    vane = {"auto": 65, "off": 0, "position_1": 2, "position_2": 3}[state["swing"]]
             frame = profiles._patch(key, config, template, action, state, vane)
         result.append(wire.encode(frame))
     return result
@@ -211,6 +218,63 @@ class SetupTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(first["command"], copied["command"])
         self.assertNotEqual(first["entity_id"], copied["entity_id"])
         self.assertFalse(set(row["id"] for row in rows) & {r["id"] for r in duplicate})
+
+    async def test_four_large_remotes_register_and_reload_without_sending(self):
+        config = dict(old.options(count=4), modes=list(ac.MODES))
+        for mode in ("cool", "heat", "auto"):
+            config["limits"][mode].update(step=.5, high=31)
+        review = await self.collect(config, samples("mitsubishi144", config))
+        # 31 half-degree targets in each of 3 modes, plus fan and dry.
+        count = (31 * 3 + 2) * 5 * 8 + 1
+        self.assertEqual(review["states"], count)
+        self.hass.services.calls.clear()
+        # Match HA's indexed registry lookups instead of scanning the test
+        # registry for each of the 15,204 automation buttons.
+        index = {}
+
+        def lookup(domain, platform, unique_id):
+            return index.get((domain, platform, unique_id))
+
+        self.hass.er.async_get_entity_id = lookup
+        sizes, progress = [], []
+
+        def register(batch):
+            sizes.append(len(batch))
+            old.GuidedTests.register_buttons(self, batch)
+            for button in batch:
+                self.assertEqual(index.get(("button", "ir_pro", button.key), button.entity_id), button.entity_id)
+                index["button", "ir_pro", button.key] = button.entity_id
+                self.hass.states.values[button.entity_id] = SimpleNamespace(state="unknown")
+            asyncio.get_running_loop().call_soon(lambda: progress.append(len(index)))
+
+        manager = self.manager
+        await manager.async_register_platform("button", register, old.GuidedTests.make_button)
+        await self.apply("mitsubishi144")
+        self.assertTrue(any(0 < n < count for n in progress))
+        devices = [self.device]
+        for room in ("west", "east", "south"):
+            other = await old.GuidedTests.add_emitter(self, room)
+            await manager.async_duplicate(self.device, other["id"], "AC " + room, manager.revision)
+            devices.append(manager.model["emitters"][-1]["devices"][0]["id"])
+
+        previous = dict(index)
+        saved = deepcopy(self.hass.storage)
+        loaded = self.manager_class(self.hass, manager.entry)
+        await loaded.async_load()
+        self.hass.config.language = "en"
+        await loaded.async_register_platform("button", register, old.GuidedTests.make_button)
+        self.assertEqual(index, previous)
+        all_ids = set()
+        for device_id in devices:
+            rows = (await loaded.async_state_entities(device_id))["rows"]
+            self.assertEqual(len(rows), count)
+            self.assertEqual((await loaded.async_setup_status(device_id))["ready"], count)
+            self.assertEqual(rows, (await manager.async_state_entities(device_id))["rows"])
+            all_ids.update(row["entity"] for row in rows)
+        self.assertEqual(len(all_ids), 4 * count)
+        self.assertLessEqual(max(sizes), 128)
+        self.assertEqual(self.hass.storage, saved)
+        self.assertFalse(self.hass.services.calls)
 
     async def test_no_swing_and_nonmatching_unknown(self):
         config = old.options(count=3, positions=0, continuous=False, stop=False)

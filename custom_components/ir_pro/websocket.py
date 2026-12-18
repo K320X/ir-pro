@@ -21,12 +21,12 @@ class _SetupDraft(dict):
         self.clear()
 
 
-async def _run(hass, connection, msg, operation, *, admin=True) -> None:
+async def _run(hass, connection, msg, operation) -> None:
     # The panel sends its user's HA language. Older clients and unsupported
     # languages use English, as with the native integration translations.
     # Never store a user's locale in the model or in shared manager state.
     language = msg.get("language", "en")
-    if not connection.user or (admin and not connection.user.is_admin):
+    if not connection.user or not connection.user.is_admin:
         connection.send_error(msg["id"], "permission_denied", localize_message("Solo los administradores pueden realizar esta operación.", language))
         return
     manager = hass.data.get(DOMAIN, {}).get("manager")
@@ -49,7 +49,7 @@ async def _run(hass, connection, msg, operation, *, admin=True) -> None:
 async def ws_get(hass, connection, msg):
     async def get(manager):
         return manager.envelope()
-    await _run(hass, connection, msg, get, admin=False)
+    await _run(hass, connection, msg, get)
 
 
 @websocket_api.websocket_command({
@@ -57,18 +57,20 @@ async def ws_get(hass, connection, msg):
 })
 @websocket_api.async_response
 async def ws_state_entities(hass, connection, msg):
-    await _run(hass, connection, msg, lambda m: m.async_state_entities(msg["device_id"]), admin=False)
+    await _run(hass, connection, msg, lambda m: m.async_state_entities(msg["device_id"]))
 
 
 @websocket_api.websocket_command({"type": "ir_pro/subscribe", probatio.Optional("language"): str})
 @websocket_api.async_response
 async def ws_subscribe(hass, connection, msg):
     async def subscribe(manager):
-        connection.subscriptions[msg["id"]] = manager.async_add_listener(
-            lambda: connection.send_event(msg["id"], manager.envelope())
-        )
+        def send_update():
+            if connection.user and connection.user.is_admin:
+                connection.send_event(msg["id"], manager.envelope())
+
+        connection.subscriptions[msg["id"]] = manager.async_add_listener(send_update)
         return {"subscribed": True}
-    await _run(hass, connection, msg, subscribe, admin=False)
+    await _run(hass, connection, msg, subscribe)
 
 
 @websocket_api.websocket_command({

@@ -220,6 +220,12 @@ def fake_ha_modules():
     modules["homeassistant.exceptions"].ServiceValidationError = RuntimeError
     modules["homeassistant.helpers.storage"].Store = FakeStore
     modules["homeassistant.helpers.entity_registry"].async_get = lambda hass: hass.er
+    modules["homeassistant.helpers.entity_registry"].async_entries_for_device = (
+        lambda registry, device_id: [
+            row for row in registry.entities.values()
+            if getattr(row, "device_id", None) == device_id and not getattr(row, "disabled_by", None)
+        ]
+    )
     modules["homeassistant.helpers.entity_registry"].async_entries_for_config_entry = (
         lambda registry, entry_id: [row for row in registry.entities.values() if row.config_entry_id == entry_id]
     )

@@ -6,6 +6,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import tempfile
+import threading
 import sys
 from types import ModuleType, SimpleNamespace
 from unittest.mock import patch
@@ -118,6 +119,39 @@ class GuidedTests(unittest.IsolatedAsyncioTestCase):
 
     async def run_guide(self, operation, protocol=None):
         return await self.manager.async_guided(DEVICE, 1, operation, options(), self.refs, protocol, "es")
+
+    async def test_native_reads_are_off_loop_and_never_lose_private_snapshots(self):
+        source = self.hass.er.async_get(SOURCE)
+        native = self.manager.signals[self.refs[0]]
+        snapshot = {"command": "b64:" + lg.encode(WORDS[1])}
+        records = [native, snapshot]
+        main_thread = threading.get_ident()
+        reader = guide.read_codes
+
+        def verify_worker(path, rows):
+            self.assertNotEqual(main_thread, threading.get_ident())
+            self.assertEqual(Path(path), self.path)
+            return reader(path, rows)
+
+        with patch.object(guide, "read_codes", verify_worker):
+            self.assertEqual(await guide.async_codes(self.hass, source, records),
+                             [lg.encode(WORDS[0]), lg.encode(WORDS[1])])
+        valid = json.loads(self.path.read_bytes())
+        for metadata in ({"version": 1, "key": self.path.name}, {"version": 2}, {"key": "other"}):
+            self.path.write_text(json.dumps({**valid, **metadata}), encoding="utf-8")
+            expected = lg.encode(WORDS[0]) if metadata.get("version") == 1 else None
+            self.assertEqual(await guide.async_codes(self.hass, source, records), [expected, lg.encode(WORDS[1])])
+        unexpected = {"data": {native["device"]: {native["command"]: [lg.encode(WORDS[0])]}}}
+        for content in (b"\xff", b"{", b"[]", b'{"data":[]}', json.dumps(unexpected).encode()):
+            self.path.write_bytes(content)
+            self.assertEqual(await guide.async_codes(self.hass, source, records), [None, lg.encode(WORDS[1])])
+            self.assertEqual(self.path.read_bytes(), content)
+        with patch.object(self.hass.config, "path", side_effect=AssertionError("unexpected path access")):
+            for identifier in ("../../other", "0" * 13, None):
+                self.assertEqual(await guide.async_codes(self.hass, SimpleNamespace(unique_id=identifier), records),
+                                 [None, lg.encode(WORDS[1])])
+            self.assertEqual(await guide.async_codes(self.hass, source, [snapshot]), [lg.encode(WORDS[1])])
+        self.assertFalse(self.hass.services.calls)
 
     async def send(self, state, action):
         model = deepcopy(self.manager.model)
@@ -247,11 +281,24 @@ class GuidedTests(unittest.IsolatedAsyncioTestCase):
         api, entity = ModuleType("homeassistant.components.button"), ModuleType("homeassistant.helpers.entity")
         api.ButtonEntity = type("ButtonEntity", (), {})
         entity.Entity = type("Entity", (), {})
-        entity.DeviceInfo = dict
+        # HA 2026.11+ uses a dataclass, with mapping access deprecated.
+        entity.DeviceInfo = SimpleNamespace
         with fake_ha_modules(), patch.dict(sys.modules, {"homeassistant.components.button": api, "homeassistant.helpers.entity": entity}):
+            entity_module = backend_module("entity")
             button = backend_module("button").IRProButton(self.manager, row["id"])
         self.assertEqual(button.entity_id, row["entity"])
-        self.assertEqual(button.device_info["identifiers"], {("ir_pro", DEVICE)})
+        self.assertEqual(button.device_info.identifiers, {("ir_pro", DEVICE)})
+        self.assertEqual(button.device_info.via_device_id, "broadlink_device")
+        for language, model in (("es-MX", "Mando virtual"), ("en-GB", "Virtual remote"), ("fr", "Virtual remote")):
+            self.hass.config.language = language
+            await self.manager.async_sync_entities()
+            self.assertEqual(button.device_info.model, model)
+            self.assertEqual(self.hass.dr.entries["virtual_" + DEVICE].model, model)
+            self.assertEqual(button.entity_id, row["entity"])
+        with patch.object(entity_module, "DeviceInfo", dict):
+            self.assertEqual(button.device_info["via_device_id"], "broadlink_device")
+            with patch.object(self.hass.er.async_get(SOURCE), "device_id", None):
+                self.assertNotIn("via_device_id", button.device_info)
         self.assertEqual(button._attr_unique_id, row["id"])
         self.assertTrue(button.available)
         seen = []

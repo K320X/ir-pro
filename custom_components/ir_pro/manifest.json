@@ -4,10 +4,17 @@
   "after_dependencies": [
     "broadlink"
   ],
+  "categories": [
+    "buttons_remotes",
+    "climate.heat_pumps_air_conditioning"
+  ],
   "codeowners": [
     "@K320X"
   ],
   "config_flow": true,
+  "connectivity": [
+    "infrared"
+  ],
   "dependencies": [
     "frontend",
     "http",
@@ -18,5 +25,6 @@
   "integration_type": "helper",
   "iot_class": "assumed_state",
   "issue_tracker": "https://github.com/K320X/ir-pro/issues",
-  "version": "1.4.0"
+  "single_config_entry": true,
+  "version": "1.4.1"
 }

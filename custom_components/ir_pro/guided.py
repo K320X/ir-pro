@@ -103,13 +103,18 @@ def build_plan(config: dict, fields: list) -> list:
 
 
 def read_codes(path, records):
-    """Resolve server-owned references, including snapshots from another emitter."""
+    """Read only the native commands we know, keeping snapshots independent."""
     data = {}
-    if any(not r["command"].startswith("b64:") for r in records):
+    if path is not None:
         try:
-            with Path(path).open("r", encoding="utf-8") as file:
-                data = json.load(file)["data"]
-        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            path = Path(path)
+            with path.open("r", encoding="utf-8") as file:
+                store = json.load(file)
+            # Never migrate or repair files owned by another integration.
+            if (isinstance(store, dict) and store.get("version", 1) == 1
+                    and store.get("key", path.name) == path.name):
+                data = store.get("data", {})
+        except (OSError, ValueError, RecursionError):
             data = {}
     codes = []
     for record in records:
@@ -118,16 +123,18 @@ def read_codes(path, records):
             codes.append(command[4:])
         else:
             group = data.get(record["device"]) if isinstance(data, dict) else None
-            codes.append(group.get(command) if isinstance(group, dict) else None)
+            code = group.get(command) if isinstance(group, dict) else None
+            # An unknown storage format is not evidence of a protocol match.
+            codes.append(code if isinstance(code, str) and code else None)
     return codes
 
 
 async def async_codes(hass, source, records):
-    if all(r["command"].startswith("b64:") for r in records):
-        return [r["command"][4:] for r in records]
+    """Never use a client-supplied path or read a file on the event loop."""
     identifier = getattr(source, "unique_id", "")
-    if not isinstance(identifier, str) or not re.fullmatch(r"[a-fA-F0-9]{12}", identifier):
-        return [None] * len(records)
+    if (not isinstance(identifier, str) or not re.fullmatch(r"[a-fA-F0-9]{12}", identifier)
+            or all(r["command"].startswith("b64:") for r in records)):
+        return read_codes(None, records)
     path = hass.config.path(".storage", f"broadlink_remote_{identifier}_codes")
     return await hass.async_add_executor_job(read_codes, path, records)
 

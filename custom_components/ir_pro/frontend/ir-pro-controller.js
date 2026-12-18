@@ -1,10 +1,10 @@
-import {openGuide,guideActive,guideStatus,limitTarget} from './ir-pro-guided.js?v=1.4.0';
-import {icon} from './ir-pro-icons.js?v=1.4.0';
-import {importModel,exportModel,reconcileCanonical,independentStateEffect,linkedActionEffect,actionStateField,controlledStateFields,recordStateFields,projectState,scopedStateKey,stateRecordMatches,findSavedState} from './ir-pro-model.js?v=1.4.0';
-import {mountIconPickers} from './ir-pro-pickers.js?v=1.4.0';
-import {createModalScrollLock} from './ir-pro-modal-scroll.js?v=1.4.0';
-import {createControlEditor,controlNeedsState} from './ir-pro-editing.js?v=1.4.0';
-import {createI18n} from './ir-pro-i18n.js?v=1.4.0';
+import {openGuide,guideActive,guideStatus,limitTarget} from './ir-pro-guided.js?v=1.4.1';
+import {icon} from './ir-pro-icons.js?v=1.4.1';
+import {importModel,exportModel,reconcileCanonical,independentStateEffect,linkedActionEffect,actionStateField,controlledStateFields,recordStateFields,projectState,scopedStateKey,stateRecordMatches,findSavedState} from './ir-pro-model.js?v=1.4.1';
+import {mountIconPickers} from './ir-pro-pickers.js?v=1.4.1';
+import {createModalScrollLock} from './ir-pro-modal-scroll.js?v=1.4.1';
+import {createControlEditor,controlNeedsState} from './ir-pro-editing.js?v=1.4.1';
+import {createI18n} from './ir-pro-i18n.js?v=1.4.1';
 export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n('es')) {
   const scope=root.getRootNode(),lifecycle=new AbortController();
   let disposed=false,catalog=initial.catalog||[],revision=initial.revision||0,saveQueue=Promise.resolve(true),saveFailed=false,actionError='',signalBusy=false,independentSending=false,operation=0,pendingSaves=0,unsubscribe=null,lastAmbientSnapshot='',deferredEnvelope=null,scrollGeneration=0,inputGeneration=0,lastRenderedRoute='';

@@ -115,20 +115,27 @@ Cada grabación conserva los campos que controla. Si conviertes una carpeta en i
 
 Al elegir el icono de televisión se crea una disposición de tres columnas con botones de altura mínima: encendido/apagado de doble acción, volumen, silencio, canales, entrada y números del 1 al 9, con el 0 centrado debajo. Los dos iconos de aire acondicionado crean el mismo diseño con pantalla y carpetas configurables. Todos los controles iniciales se pueden editar, sustituir o eliminar.
 
-## Instalación con HACS
+## Instalación
 
-Necesitas Home Assistant **2026.10 o posterior**, HACS y un mando Broadlink compatible ya configurado en Home Assistant.
+Necesitas **Home Assistant 2026.10 o posterior** y un emisor Broadlink compatible. Configura primero [Broadlink](https://www.home-assistant.io/integrations/broadlink/#remote) y comprueba que su entidad `remote` está disponible. Para crear y editar mandos necesitas permisos de administrador.
 
-1. Abre **HACS → menú → Repositorios personalizados**.
-2. Añade `https://github.com/K320X/ir-pro` como tipo **Integración**.
-3. Busca **IR Pro** y descarga la última versión estable.
-4. Reinicia Home Assistant.
-5. Entra en **Ajustes → Dispositivos y servicios → Añadir integración → IR Pro**.
-6. Abre **IR Pro** en la barra lateral y pulsa **Añadir emisor**.
+<!-- ha-marketplace:exclude-start -->
 
-IR Pro utiliza las [acciones de aprendizaje y envío de Broadlink](https://www.home-assistant.io/integrations/broadlink/#remote). Configura primero el emisor físico mediante esa integración. IR Pro no requiere YAML, tokens del navegador ni una cuenta del fabricante; para conectar un Broadlink nuevo a la red puede ser necesaria la aplicación del fabricante.
+1. Busca **IR Pro** en **Marketplace** (Home Assistant 2026.11 o posterior) o en **HACS** (2026.10).
+2. Si no aparece, pulsa el botón inferior y acepta añadir el repositorio personalizado. También puedes abrir **Repositorios personalizados** en el menú y añadir `https://github.com/K320X/ir-pro` como **Integración**.
+3. Descarga la última versión estable. Reinicia Home Assistant si te lo pide.
 
-El repositorio se instala como repositorio personalizado de HACS y todavía no forma parte de su catálogo predeterminado. IR Pro empieza vacío: no importa los mandos de ejemplo de estas imágenes.
+[![Abrir IR Pro en Home Assistant](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=K320X&repository=ir-pro&category=integration)
+
+<!-- ha-marketplace:exclude-end -->
+
+### Primera configuración
+
+Entra en **Ajustes → Dispositivos y servicios → Añadir integración → IR Pro**. Abre **IR Pro** en la barra lateral y pulsa **Añadir emisor**. Una sola instalación gestiona todas las habitaciones. El panel empieza vacío. Los mandos de las capturas son ejemplos.
+
+[![Configurar IR Pro](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=ir_pro)
+
+IR Pro utiliza las acciones locales de Broadlink en Home Assistant. No necesitas YAML, tokens del navegador ni una cuenta del fabricante en IR Pro. Para conectar un emisor nuevo a la red puede hacer falta la aplicación del fabricante.
 
 ## Editar, aprender y automatizar
 
@@ -155,22 +162,26 @@ La configuración se almacena en Home Assistant, no en el almacenamiento del nav
 - **Sensores de ambiente:** temperatura y humedad se detectan en el dispositivo de Home Assistant del emisor. No dependen de nombres de entidad fijados a mano ni seleccionan cualquier termómetro de la habitación. Solo aparecen las lecturas disponibles.
 - Abre **⋮ → Duplicar dispositivo**, elige el emisor y escribe el nombre del nuevo mando. La copia incluye el diseño, los ajustes, las señales aprendidas, las acciones independientes y el perfil guiado con todas sus combinaciones compatibles. Cada entidad nueva usa el emisor y el nombre de destino. Las automatizaciones del original siguen apuntando al original. Si falta alguna grabación necesaria, IR Pro detiene la copia antes de crear el mando.
 - **Eliminación:** borrar una función o un mando elimina sus datos y entidades de IR Pro. Revisa las automatizaciones que los usen. La integración física de Broadlink y sus códigos aprendidos permanecen. **Borrar estados aprendidos** (o **Borrar todos los estados** en mandos manuales) elimina las grabaciones combinadas y sus entidades. Se conservan el diseño, las acciones independientes y el perfil guiado. Una combinación compatible puede seguir disponible como botón generado.
-- **Acceso:** el panel de gestión requiere permisos de administrador. El uso normal de las entidades sigue los permisos de Home Assistant.
+- Solo los administradores pueden usar el panel y sus comandos WebSocket. Home Assistant gestiona los permisos para usar los botones e interruptores en paneles, scripts y automatizaciones.
+- Un mando con pasos de medio grado y oscilación integrada puede generar miles de entidades. Revisa la vista previa y elige los modos y límites que admite tu aparato. El registro se realiza por grupos. Despliega **Estados y entidades** para buscar y copiar un identificador.
+
+### Datos locales y resolución de problemas
+
+Home Assistant guarda el diseño, las referencias a las señales y los perfiles calibrados. Broadlink conserva los códigos originales. Para reconocer un protocolo o duplicar un mando en otro emisor, IR Pro lee los códigos necesarios del almacenamiento local de Broadlink en segundo plano. La copia en otro emisor guarda sus propias señales. Protege las copias de seguridad y evita incluir códigos IR, archivos de almacenamiento o tokens de acceso al pedir ayuda.
+
+Si cambia el formato de almacenamiento de Broadlink o falta una grabación, la guía puede quedar limitada a las capturas manuales. Si falta alguna señal necesaria para copiar a otro emisor, IR Pro detiene la copia. Comprueba que el emisor original está disponible y que sus grabaciones siguen funcionando. Para [comunicar un fallo](https://github.com/K320X/ir-pro/issues), indica las versiones de Home Assistant e IR Pro, el modelo del emisor, los pasos y el mensaje de error sin datos privados.
 
 ## Actualizaciones y recuperación
 
-Haz una copia de seguridad de Home Assistant antes de instalar o actualizar una integración personalizada. Las copias de configuración incluyen los datos de IR Pro. Broadlink guarda las órdenes aprendidas. Al duplicar en otro emisor, IR Pro también guarda localmente una copia de las señales IR para que ese mando funcione por separado. No edites manualmente los archivos `.storage` de ninguna de las dos.
+Antes de instalar o actualizar IR Pro, crea una copia de seguridad de Home Assistant que incluya los datos de IR Pro y de Broadlink. Deja que Home Assistant gestione los archivos de `.storage`.
 
 Al actualizar desde una versión anterior a 1.2.1, IR Pro recupera automáticamente las copias de otro emisor que quedaron sin perfil ni señales propias cuando puede identificar un único original guiado. Comprueba el diseño, las funciones, los ajustes y las fechas de al menos dos estados. Conserva los nombres de entidad existentes y la configuración actual del mando. Si la coincidencia es dudosa, deja el mando intacto.
 
-1. Instala una versión estable etiquetada mediante HACS. Activa las versiones preliminares solo si quieres probarlas expresamente.
-2. Cuando aparezca en **Ajustes → Sistema → Actualizaciones**, selecciona IR Pro e instala la actualización. También puedes hacerlo desde su página en HACS.
-3. Reinicia Home Assistant y recarga el navegador o la aplicación para cargar los archivos nuevos del panel.
-4. Comprueba tus mandos y entidades. Si aún no aparece la versión, utiliza **Actualizar información** en el menú del repositorio en HACS.
+1. Instala la actualización estable de IR Pro desde **Ajustes → Sistema → Actualizaciones**, Marketplace o HACS. Las versiones nuevas pueden tardar en aparecer.
+2. Reinicia Home Assistant y recarga el navegador o la aplicación para cargar el panel actualizado.
+3. Abre un mando existente y comprueba los estados guardados y sus identificadores. Conserva la entrada de la integración al actualizar. Si necesitas volver atrás, restaura la copia de seguridad.
 
-Las actualizaciones conservan los mandos, señales e identificadores existentes. HACS comprueba las versiones periódicamente, por lo que una publicación puede tardar en aparecer. La actualización descarga archivos mediante HACS; no ejecuta directamente una versión desde GitHub.
-
-Para desinstalar, elimina la entrada de integración de IR Pro, desinstálala en HACS y reinicia Home Assistant. Los dispositivos Broadlink y los scripts ajenos permanecen. Desinstalar no purga los metadatos guardados de IR Pro, por lo que reinstalar puede recuperarlos. Si quieres descartarlos, elimina antes los mandos desde el panel.
+Para desinstalar, elimina la entrada de integración de IR Pro, desinstálala en Marketplace o HACS y reinicia Home Assistant. Los dispositivos Broadlink y los demás scripts permanecen configurados. IR Pro conserva sus datos para futuras reinstalaciones. Si quieres descartarlos, elimina antes los mandos desde el panel.
 
 ## Desarrollo y licencia
 

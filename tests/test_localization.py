@@ -30,8 +30,21 @@ class LocalizationTests(unittest.TestCase):
             language: json.loads((DOMAIN_PATH / "translations" / f"{language}.json").read_text(encoding="utf-8"))
             for language in ("en", "es")
         }
-        source = json.loads((DOMAIN_PATH / "strings.json").read_text(encoding="utf-8"))
-        self.assertEqual(source, catalogs["en"])
+
+        def paths(node, path=()):
+            if isinstance(node, dict):
+                for key, child in node.items():
+                    yield from paths(child, (*path, key))
+            else:
+                self.assertIsInstance(node, str)
+                self.assertTrue(node.strip(), path)
+                yield path
+
+        self.assertEqual(set(paths(catalogs["en"])), set(paths(catalogs["es"])))
+        for catalog in catalogs.values():
+            self.assertEqual(catalog["title"], "IR Pro")
+            self.assertTrue(catalog["config"]["step"]["user"]["description"])
+            self.assertTrue(catalog["config"]["abort"]["already_configured"])
         keys = [key for key, _, _ in self.locale.MESSAGES]
         spanish = [message for _, message, _ in self.locale.MESSAGES]
         self.assertEqual(len(keys), len(set(keys)))

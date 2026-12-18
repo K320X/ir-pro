@@ -110,20 +110,27 @@ Each state recording retains the fields it controls. Changing a folder to indepe
 
 Choose the television icon to start with a compact three-column layout: dual-action power, volume, mute, channel, source and digits 1–9, with 0 centered below. Both air conditioner icons choose the same air conditioner layout, including a display and configurable folders. Every starting control can be edited, replaced or removed.
 
-## Install with HACS
+## Installation
 
-Requires Home Assistant **2026.10 or later**, HACS and a supported Broadlink remote already configured in Home Assistant.
+IR Pro requires **Home Assistant 2026.10 or later** and a supported Broadlink transmitter. First configure [Broadlink](https://www.home-assistant.io/integrations/broadlink/#remote) and check that its `remote` entity is available. You need administrator access to set up and edit remotes.
 
-1. Open **HACS → menu → Custom repositories**.
-2. Add `https://github.com/K320X/ir-pro` with type **Integration**.
-3. Open **IR Pro** and download the latest stable release.
-4. Restart Home Assistant.
-5. Go to **Settings → Devices & services → Add integration → IR Pro**.
-6. Open **IR Pro** in the sidebar and select **Add transmitter**.
+<!-- ha-marketplace:exclude-start -->
 
-IR Pro uses Broadlink's existing [learning and sending actions](https://www.home-assistant.io/integrations/broadlink/#remote). Configure the physical transmitter through that integration first. IR Pro itself requires no YAML, browser tokens or manufacturer cloud account; the manufacturer's app may be needed to connect a new Broadlink device to the network.
+1. Search for **IR Pro** in **Marketplace** (Home Assistant 2026.11 or later) or **HACS** (2026.10).
+2. If it is missing, use the button below and accept the prompt to add a custom repository. You can also open **Custom repositories** in the menu and add `https://github.com/K320X/ir-pro` as an **Integration**.
+3. Download the latest stable version. Restart Home Assistant if prompted.
 
-This repository is installed as a custom HACS repository; it is not listed in the default HACS catalog. IR Pro starts empty and does not import the example remotes shown here.
+[![Open IR Pro in Home Assistant](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=K320X&repository=ir-pro&category=integration)
+
+<!-- ha-marketplace:exclude-end -->
+
+### First setup
+
+Open **Settings → Devices & services → Add integration → IR Pro**. Then open **IR Pro** in the sidebar and choose **Add transmitter**. One installation manages all rooms. Your first panel starts empty. The example remotes in the screenshots are for illustration.
+
+[![Set up IR Pro](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=ir_pro)
+
+IR Pro uses Home Assistant's local Broadlink actions. Setup requires no YAML, browser tokens or manufacturer account in IR Pro. A new transmitter may need the manufacturer's app to join your network.
 
 ## Edit, learn and automate
 
@@ -150,33 +157,38 @@ Changes are stored in Home Assistant rather than browser storage. Transmitter se
 - **Room sensors:** temperature and humidity are discovered on the transmitter's Home Assistant device, not from hard-coded entity names or arbitrary room sensors. Only available readings are shown.
 - Choose **⋮ → Duplicate device**, select a transmitter and name the new remote. The copy includes the layout, settings, recordings, independent actions and guided profile with all supported combinations. The destination transmitter and remote names determine the new entity IDs. Existing automations keep targeting the original. If a required recording is missing, IR Pro stops before creating a partial remote.
 - **Deletion:** deleting a function or remote removes its IR Pro metadata and entities. Review any automation using them. The physical Broadlink integration remains, and its previously learned codes are not purged. **Delete learned states** (or **Delete all states** for manual remotes) removes combined recordings and their entities. It keeps the layout, independent actions and guided profile. A supported combination may remain available as a generated button.
-- **Access:** the management panel requires administrator access. Normal entity use follows Home Assistant permissions.
+- The panel and its WebSocket commands are restricted to administrators. Home Assistant controls who can use the resulting buttons and switches in dashboards, scripts and automations.
+- A guided remote can create thousands of entities when fine temperature steps and combined swing positions are enabled. Check the preview and select the modes and limits supported by your appliance. Registration happens in batches. Expand **States and entities** to find and copy an ID.
+
+### Local data and troubleshooting
+
+Home Assistant stores the layout, signal references and calibrated profiles locally. Broadlink owns the original learned codes. To recognize a protocol or duplicate a remote across transmitters, IR Pro reads the required codes from Broadlink's local storage in a background thread. A copy on a different transmitter stores its own signal data. Protect backups and keep raw codes, storage files and access tokens out of support requests.
+
+If Home Assistant changes Broadlink's storage format or a recording is missing, the guide may only offer manual captures. IR Pro stops a cross-transmitter copy if it cannot read every required signal. Check that the source remote is available and the original recordings still work. For a [bug report](https://github.com/K320X/ir-pro/issues), include your Home Assistant and IR Pro versions, transmitter model, steps and a redacted error message.
 
 ## Updates and recovery
 
-Create a Home Assistant backup before installing or updating a custom integration. Configuration backups include IR Pro data. Broadlink stores the original recordings. When duplicating across transmitters, IR Pro also keeps a local copy of the IR signals so the new remote works independently. Do not edit either integration's `.storage` files manually.
+Create a Home Assistant backup before installing or updating IR Pro. Include both IR Pro and Broadlink data. Leave the `.storage` files under Home Assistant's control.
 
 When upgrading from a version before 1.2.1, IR Pro automatically restores empty cross-transmitter copies that have no profile or recordings of their own and exactly one matching guided original. It compares the layout, controls, settings and recording timestamps for at least two states. It preserves existing entity IDs and the prepared settings of the copy. Ambiguous matches remain untouched.
 
-1. Install a tagged stable release through HACS. Enable prereleases only when intentionally testing one.
-2. When the update appears in **Settings → System → Updates**, select IR Pro and choose **Install**. Its HACS repository page also offers updates.
-3. Restart Home Assistant when installation finishes, then reload the browser or app to load the new panel assets.
-4. Check your existing remotes and entities. If a release is not listed yet, select **Update information** in the repository's HACS menu.
+1. Install the stable IR Pro update from **Settings → System → Updates**, Marketplace or HACS. New releases can take time to appear.
+2. Restart Home Assistant and reload the app or browser so it uses the updated panel.
+3. Open an existing remote and check its saved states and entity IDs. Keep the existing integration entry when updating. If a rollback is necessary, restore your backup.
 
-Upgrades preserve existing remotes, learned signals and entity identifiers. HACS checks releases periodically, so publication may take time to appear. Updating downloads files through HACS; it does not run a GitHub version directly.
-
-To uninstall, remove the IR Pro integration entry, uninstall it in HACS and restart Home Assistant. Broadlink devices and unrelated scripts remain configured. Uninstalling does not purge saved IR Pro metadata, so reinstalling can restore it. Delete remotes in the panel first if you intend to discard them.
+To uninstall, remove the IR Pro integration entry, uninstall it in Marketplace or HACS, then restart Home Assistant. Broadlink devices and unrelated scripts remain configured. IR Pro keeps its saved metadata for reinstalls. If you intend to discard it, delete the remotes in the panel first.
 
 ## Development
 
 ```sh
 python -m unittest discover -s tests -v
 python -m compileall -q custom_components
-node --check custom_components/ir_pro/frontend/ir-pro-panel.js
+for file in custom_components/ir_pro/frontend/*.js; do node --check "$file" || exit 1; done
+for file in tests/frontend-*.mjs; do node "$file" || exit 1; done
 python scripts/build_release.py
 ```
 
-GitHub Actions runs unit tests, frontend checks, HACS validation and Hassfest. Physical infrared behavior requires testing with actual hardware.
+GitHub Actions runs unit tests, frontend checks, HACS validation and Hassfest. See the [release checklist](docs/marketplace.md) for package verification and catalog requirements. Physical infrared behavior requires testing with actual hardware.
 
 ## License
 

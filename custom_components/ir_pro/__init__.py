@@ -6,11 +6,14 @@ from homeassistant.components import frontend
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.components.panel_custom import async_register_panel
 from homeassistant.exceptions import ConfigEntryError
+from homeassistant.helpers import config_validation as cv
 
 from .const import DOMAIN, PANEL_URL, PLATFORMS, STATIC_URL, VERSION
 from .errors import IRProError
 from .manager import IRProManager
 from .websocket import async_register
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass, config) -> bool:

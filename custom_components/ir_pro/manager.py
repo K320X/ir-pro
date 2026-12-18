@@ -1,12 +1,14 @@
 """IR Pro's durable state, Broadlink adapter and real command execution."""
 
 import asyncio
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from copy import deepcopy
+from itertools import batched
 import logging
 import math
 import time
-from typing import Any, Callable
+from typing import Any
 from uuid import UUID, uuid4
 
 from homeassistant.const import EVENT_STATE_CHANGED, STATE_ON
@@ -14,16 +16,21 @@ from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.storage import Store
 
-from .const import DOMAIN, EMPTY_MODEL, LEARN_TIMEOUT, STORAGE_KEY, STORAGE_VERSION, VERSION
 from . import ac_extended, ac_profiles, ac_protocols, duplication, guided, presets, setup_guide
+from .const import DOMAIN, EMPTY_MODEL, LEARN_TIMEOUT, STORAGE_KEY, STORAGE_VERSION, VERSION
 from .errors import IRProError
 from .localization import normalize_language
+from .studio import (
+    active_controlled_fields, apply_state_effect, independent_action_owner,
+    learned_action_owner, learned_action_signature, record_configuration_key,
+    record_fields, scoped_configuration_key, sync_studio, validate_controlled_fields,
+)
 from .validation import ENTITY, signal_is_learned, validate_model
-from .studio import (active_controlled_fields, apply_state_effect, independent_action_owner, learned_action_owner, learned_action_signature, record_configuration_key, record_fields,
-                     scoped_configuration_key, sync_studio, validate_configuration,
-                     validate_controlled_fields)
 
 _LOGGER = logging.getLogger(__name__)
+
+# Home Assistant may register an entire group synchronously on the event loop.
+_ENTITY_BATCH_SIZE = 128
 
 
 class LearnSession:
@@ -50,7 +57,11 @@ class IRProManager:
     def __init__(self, hass, entry) -> None:
         self.hass = hass
         self.entry = entry
-        self.store = Store(hass, STORAGE_VERSION, STORAGE_KEY, atomic_writes=True)
+        # _write gives Store a detached snapshot, safe to serialize off the loop.
+        self.store = Store(
+            hass, STORAGE_VERSION, STORAGE_KEY, private=True, atomic_writes=True,
+            serialize_in_event_loop=False,
+        )
         self.model = deepcopy(EMPTY_MODEL)
         self.revision = 0
         self.signals: dict[str, dict] = {}
@@ -99,7 +110,8 @@ class IRProManager:
         if not device_id:
             return {}
         result = {}
-        for entity in sorted(self.registry.entities.values(), key=lambda item: item.entity_id):
+        entries = er.async_entries_for_device(self.registry, device_id)
+        for entity in sorted(entries, key=lambda item: item.entity_id):
             if entity.platform != "broadlink" or entity.device_id != device_id or entity.disabled_by or not entity.entity_id.startswith("sensor."):
                 continue
             state = self.hass.states.get(entity.entity_id)
@@ -334,7 +346,7 @@ class IRProManager:
                     if not registry_event or data.get("action") != "remove":
                         return
                 elif not any(source.platform == "broadlink" and source.entity_id.startswith("remote.")
-                             and source.device_id == sensor.device_id for source in self.registry.entities.values()):
+                             for source in er.async_entries_for_device(self.registry, sensor.device_id)):
                     return
             elif registry_event and entity_id.startswith(("button.", "switch.")) and data.get("old_entity_id"):
                 # Only renaming an IR Pro entity affects its ID in the panel.
@@ -488,17 +500,18 @@ class IRProManager:
         try:
             async with deadline:
                 await self.hass.services.async_call("remote", service, data, blocking=True)
-        except TimeoutError as err:
+        except TimeoutError:
             # Broadlink also raises TimeoutError after a completed IR listen
             # without input. Only our outer deadline implies a stuck listener.
             if service == "learn_command" and not deadline.expired():
-                raise IRProError("learn_failed", "No se ha capturado una señal válida. Vuelve a aprenderla.") from err
+                raise IRProError("learn_failed", "No se ha capturado una señal válida. Vuelve a aprenderla.") from None
             self._cooldowns[source_id] = time.monotonic() + 35
-            raise IRProError("learn_failed" if service == "learn_command" or validate_only else "command_failed", "El emisor no ha respondido a tiempo. Espera unos segundos y vuelve a intentarlo.") from err
+            raise IRProError("learn_failed" if service == "learn_command" or validate_only else "command_failed", "El emisor no ha respondido a tiempo. Espera unos segundos y vuelve a intentarlo.") from None
         except Exception as err:
-            _LOGGER.debug("Broadlink %s failed", service, exc_info=True)
+            # Service exceptions can contain the raw IR command.
+            _LOGGER.debug("Broadlink %s failed (%s)", service, type(err).__name__)
             message = "No se ha capturado una señal válida. Vuelve a aprenderla." if validate_only else "No se ha podido completar la operación con el emisor."
-            raise IRProError("learn_failed" if service == "learn_command" or validate_only else "command_failed", message) from err
+            raise IRProError("learn_failed" if service == "learn_command" or validate_only else "command_failed", message) from None
 
     def _operation_lock(self, source_id: str) -> asyncio.Lock:
         if self._closing:
@@ -632,7 +645,13 @@ class IRProManager:
 
     async def async_setup_status(self, device_id):
         """Compare planned keys with actual HA registrations. Never send IR."""
-        _, device = self._find_device(device_id)
+        emitter, device = self._find_device(device_id)
+        try:
+            self._source(emitter["sourceId"])
+        except IRProError:
+            online = False
+        else:
+            online = True
         keys = {fn["key"]: fn["type"] for fn in device["functions"]}
         keys.update({key: "button" for key, row in self._presets.items() if row["device_id"] == device_id})
         registered = disabled = ready = 0
@@ -647,7 +666,8 @@ class IRProManager:
                 disabled += 1
                 continue
             state = self.hass.states.get(entity_id)
-            if state is not None and state.state != "unavailable" and self.function_available(key):
+            if (online and state is not None and state.state != "unavailable"
+                    and (key in self._presets or self.function_available(key))):
                 ready += 1
         return dict(total=len(keys), registered=registered, disabled=disabled, ready=ready)
 
@@ -974,8 +994,22 @@ class IRProManager:
             return {**result, **self.envelope()} if sent_effect or sent_learned_owner else result
 
     async def async_register_platform(self, kind: str, add_entities: Callable, factory: Callable) -> None:
-        self._platforms[kind] = (add_entities, factory)
-        await self.async_sync_entities()
+        # Platform setup can run concurrently with other platforms and saves.
+        async with self._lock:
+            self._platforms[kind] = (add_entities, factory)
+            await self.async_sync_entities()
+
+    def device_fields(self, emitter, device) -> dict:
+        """Use the same localized metadata for the registry and its entities."""
+        language = normalize_language(getattr(getattr(self.hass, "config", None), "language", "en"))
+        fields = {
+            "identifiers": {(DOMAIN, device["id"])}, "name": device["name"],
+            "manufacturer": "IR Pro", "model": "Mando virtual" if language == "es" else "Virtual remote",
+        }
+        source = self.registry.async_get(emitter["sourceId"])
+        if source and source.device_id:
+            fields["via_device_id"] = source.device_id
+        return fields
 
     async def async_sync_entities(self) -> None:
         """Reconcile only our own entities and virtual devices using public APIs."""
@@ -995,9 +1029,7 @@ class IRProManager:
             for device in emitter["devices"]:
                 for button in presets.buttons(emitter, device, language, registered):
                     key = button["key"]
-                    if key in registered:
-                        button["entity"] = registered[key]
-                    elif key not in self._entities:
+                    if key not in registered and key not in self._entities:
                         stem, suffix = button["entity"], 2
                         while button["entity"] in reserved:
                             button["entity"] = f"{stem}_{suffix}"
@@ -1028,19 +1060,20 @@ class IRProManager:
                 if not any(entity.device_id == device.id and entity.platform != DOMAIN for entity in self.registry.entities.values()):
                     device_registry.async_remove_device(device.id)
         for emitter in self.model["emitters"]:
-            source = self.registry.async_get(emitter["sourceId"])
             for device in emitter["devices"]:
-                info = {"config_entry_id": self.entry.entry_id, "identifiers": {(DOMAIN, device["id"])},
-                        "name": device["name"], "manufacturer": "IR Pro", "model": "Mando virtual"}
-                if source and source.device_id:
-                    info["via_device_id"] = source.device_id
-                device_registry.async_get_or_create(**info)
+                device_registry.async_get_or_create(
+                    config_entry_id=self.entry.entry_id, **self.device_fields(emitter, device),
+                )
         for kind, (add_entities, factory) in self._platforms.items():
-            batch = {key: factory(self, key) for key, function in desired.items()
-                     if key not in self._entities and function["type"] == kind}
-            if batch:
+            pending = (key for key, fn in desired.items() if key not in self._entities and fn["type"] == kind)
+            for keys in batched(pending, _ENTITY_BATCH_SIZE):
+                if self._closing:
+                    return
+                batch = {key: factory(self, key) for key in keys}
                 self._entities.update(batch)
                 add_entities(list(batch.values()))
+                if len(keys) == _ENTITY_BATCH_SIZE:
+                    await asyncio.sleep(0)
         self._notify()
 
     async def async_unload(self) -> None:

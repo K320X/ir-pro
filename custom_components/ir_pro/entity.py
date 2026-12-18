@@ -2,8 +2,6 @@
 
 from homeassistant.helpers.entity import DeviceInfo, Entity
 
-from .const import DOMAIN
-
 ICON_MAP = {
     "power": "power", "droplets": "water", "snowflake": "snowflake",
     "fan": "fan", "volume-2": "volume-high", "sun": "white-balance-sunny",
@@ -56,14 +54,7 @@ class IRProEntity(Entity):
         if not found:
             return None
         emitter, device, _ = found
-        info = DeviceInfo(
-            identifiers={(DOMAIN, device["id"])}, name=device["name"],
-            manufacturer="IR Pro", model="Mando virtual",
-        )
-        source = self.manager.registry.async_get(emitter["sourceId"])
-        if source and source.device_id:
-            info["via_device_id"] = source.device_id
-        return info
+        return DeviceInfo(**self.manager.device_fields(emitter, device))
 
     @property
     def extra_state_attributes(self):

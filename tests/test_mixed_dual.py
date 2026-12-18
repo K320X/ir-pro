@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import unittest
 
 from tests.ha_fakes import FakeHass, fake_ha_modules
-from tests.helpers import DEVICE, FUNCTION, REF, SOURCE, backend_module, empty_model, get_function, model_fixture, signal_fixture
+from tests.helpers import FUNCTION, REF, SOURCE, backend_module, empty_model, get_function, model_fixture, signal_fixture
 from tests.test_studio import get_studio, settings
 
 

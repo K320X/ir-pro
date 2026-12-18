@@ -5,7 +5,7 @@ from copy import deepcopy
 import threading
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from tests.ha_fakes import FakeHass, fake_ha_modules
 from tests.helpers import (
@@ -71,6 +71,22 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.manager.envelope()["model"], empty_model())
         self.assertEqual(self.manager.revision, 0)
         self.assertEqual(self.hass.services.calls, [])
+
+    async def test_snapshot_is_private_and_safe_to_serialize_in_executor(self):
+        with patch.object(self.manager_module, "Store") as store:
+            manager = self.manager_class(self.hass, self.entry)
+        store.assert_called_once_with(
+            self.hass, 1, "ir_pro", private=True, atomic_writes=True, serialize_in_event_loop=False,
+        )
+        model = model_fixture()
+        signals = {REF: signal_fixture()}
+        with patch.object(manager.store, "async_save", new_callable=AsyncMock) as save:
+            await manager._write(model, signals, 1)
+            snapshot = save.await_args.args[0]
+        get_function(model)["name"] = "Changed"
+        signals[REF]["command"] = "changed"
+        self.assertNotEqual(get_function(snapshot["model"])["name"], "Changed")
+        self.assertNotEqual(snapshot["signals"][REF]["command"], "changed")
 
     async def test_source_events_update_entities_on_event_loop_and_unsubscribe_on_unload(self):
         await self.prepare_captured_button()
@@ -341,11 +357,12 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         before_records = deepcopy(self.manager.signals)
 
         async def fail(*_args):
-            raise RuntimeError("Disconnected hardware")
+            raise RuntimeError("Disconnected hardware, command b64:PRIVATE")
 
         self.hass.services.hook = fail
-        with self.assertRaises(self.error):
+        with self.assertLogs(self.manager_module.__name__, "DEBUG") as logs, self.assertRaises(self.error):
             await self.manager.async_test_signal(reference)
+        self.assertNotIn("b64:PRIVATE", str(logs.output))
         self.assertEqual(self.manager.signals, before_records)
         with self.assertRaises(self.error):
             await self.manager.async_learn(SOURCE, DEVICE, FUNCTION, "press")
