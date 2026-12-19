@@ -285,6 +285,11 @@ console.log('Real scoped capture flow excludes swing from summary/name/entity/se
 const noPowerRemote=structuredClone(fresh);noPowerRemote.state={power:false,mode:'cool',temperature:24,fan:'high',swing:'off'};noPowerRemote.savedStates=[];noPowerRemote.rows[1].cells[1].sendMode='independent';scopedContext.d=noPowerRemote;scopedContext.viewedSavedStateId=null;scopedContext.signalBusy=false;
 scopedContext.showModal=(title,body,buttons)=>{captureDialog={title,body,buttons};};
 vm.runInContext('learnState(d)',scopedContext);assert.ok(!/(Encender|Apagar|Encendido|Apagado)/.test(captureDialog.body));assert.match(captureDialog.body,/Frío · 24 °C · Ventilador 3/);
+assert.match(captureDialog.body,/Apunta hacia otro lado[\s\S]*25 °C[\s\S]*Apunta a IR salón[\s\S]*bajar para llegar a 24 °C/);
+noPowerRemote.limits={cool:{low:16,high:24,step:0.5}};
+vm.runInContext('learnState(d)',scopedContext);
+assert.match(captureDialog.body,/23,5 °C[\s\S]*subir para llegar a 24 °C/);
+delete noPowerRemote.limits;
 for(const row of noPowerRemote.rows)for(const node of row.cells||[])if(node){if(node.type==='group'&&node.group!=='custom')node.sendMode='independent';if(['temp_up','temp_down'].includes(node.action))node.sendMode='independent';}
 assert.deepEqual(controlledStateFields(noPowerRemote),[]);const noAggregateHTML=vm.runInContext('stateCapturePanel(d)',scopedContext);assert.ok(!noAggregateHTML.includes('data-learn-state'));assert.match(noAggregateHTML,/Todos los ajustes se controlan por separado/);const previousDialog=captureDialog;vm.runInContext('learnState(d)',scopedContext);assert.equal(captureDialog,previousDialog);
 

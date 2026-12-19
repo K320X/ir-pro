@@ -3,7 +3,8 @@
 ## 1.4.1 (Unreleased)
 
 - Add mode-specific IR buttons with one repeatable command or an optional activation and deactivation pair per mode. Restrict panel and automation sends to assigned modes.
-- Separate remote setup from guided learning, allow skipping and repeating steps, and clarify fan speed, swing, auxiliary key and fixed timer captures. Use a muted warning color for removal actions.
+- Separate remote setup from guided learning. Show how to prepare each step and which button to press while aiming at the receiver. Allow skipping and repeating steps. Leave scheduling to Home Assistant and preserve previously learned timer buttons.
+- Use a muted warning color for removal actions.
 - Include standard and high-resolution integration icons, Marketplace categories and infrared connectivity. Run HACS validation with all checks enabled.
 - Restrict the panel WebSocket API to administrators, including subscriptions. Standard buttons and switches retain Home Assistant permissions.
 - Use the current device metadata API and localize the virtual remote model. Preserve learned signals, guided profiles, existing entity IDs and the storage format.

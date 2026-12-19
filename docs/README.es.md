@@ -49,13 +49,19 @@ La interfaz sigue el idioma del usuario de Home Assistant. Está disponible en *
 En **Añadir dispositivo**, elige cualquiera de los dos iconos de aire acondicionado. **Crear mando** abre la plantilla habitual. **Aprender mando** permite configurarlo con el mando físico antes de crearlo. Los mandos que ya utilizas conservan sus perfiles y sus identificadores.
 
 1. Indica los modos, los límites, las velocidades y las posiciones reales. Para empezar, selecciona Frío o Calor. Desactiva los temporizadores y las funciones especiales del mando original.
-2. Apunta al receptor solo al hacer la última pulsación de cada paso. Usa **Paso anterior** para repetir una captura u **Omitir paso** para continuar. Si omites la primera de dos comprobaciones de una misma tecla, se omite también la segunda. Para el temporizador, selecciona el apagado dentro del plazo indicado y apunta al pulsar **SET**. Si solo puedes elegir una hora del reloj, omite esa prueba.
+2. Prepara el mando apuntando hacia otro lado. Después apunta al receptor indicado y pulsa una sola vez. Por ejemplo, para grabar la velocidad 5, deja el ventilador en 4 y apunta al receptor solo al pasar a 5. Con **Paso anterior** puedes repetir una captura. Usa **Omitir paso** si tu mando no tiene esa función. Si omites la primera comprobación de una tecla, se omite también la segunda.
 3. Revisa las combinaciones y las acciones independientes. Cada posición se incluye en el estado si el mando la envía junto con el resto de ajustes. Las teclas adicionales que no se hayan podido aislar quedan pendientes. Puedes editar o quitar cualquier tecla después.
 4. Pulsa **Crear mando**. IR Pro comprueba cuántas entidades se han registrado y cuántas están disponibles para automatizaciones. La comprobación también se hace al duplicar un mando guiado. Si falta alguna, espera a que termine el registro y pulsa **Volver a comprobar**.
 
 <img src="images/setup-review-es.png" alt="Vista previa de un ejemplo de mando Gree con 245 estados y oscilación integrada" width="320">
 
 El ejemplo utiliza señales sintéticas. La [tabla de protocolos y límites](protocols.md) recoge 38 perfiles de captura, incluidas variantes y señales repetidas. La guía identifica formatos concretos de LG, Gree, Midea, Haier, AUX/Electra, Daikin, Mitsubishi Electric, TCL, Panasonic, Samsung, Mitsubishi Heavy, Fujitsu/General, Toshiba, Carrier, Hisense/Kelon, Whirlpool, Hitachi, Sharp, Kelvinator y Coolix. Los Electrolux YAL1F compatibles usan el perfil Gree. Si las señales no coinciden, revisa el resultado parcial antes de guardarlo. La guía no genera combinaciones para protocolos desconocidos. Comprueba la respuesta física del equipo antes de usarlo en automatizaciones.
+
+### Programar el encendido o el apagado
+
+Los horarios se configuran en Home Assistant. La guía no pide grabar el reloj ni el temporizador del mando. Si ya tenías una tecla de temporizador, conserva su señal y su entidad.
+
+Por ejemplo, para calentar la habitación a las 06:00, crea una automatización con esa hora y pulsa la entidad del estado que quieras, como Calor a 24 °C. Para apagar el equipo a las 08:00, usa la entidad **Apagado** a esa hora. Elige estados que hayas probado en el equipo. Si el mando solo permite alternar el encendido, comprueba primero si el equipo está encendido.
 
 ### Botón según modo
 

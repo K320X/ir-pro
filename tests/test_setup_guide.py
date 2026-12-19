@@ -167,12 +167,12 @@ class SetupTests(unittest.IsolatedAsyncioTestCase):
         await self.manager.async_register_platform("button", register, old.GuidedTests.make_button)
 
     async def test_lg_swing_independent_preview_status_and_unavailable(self):
-        config = dict(old.options(), extras=["light", "timer"])
+        config = dict(old.options(), extras=["light", "eco"])
         review = await self.collect(config, [lg.encode(x) for x in (*old.WORDS, 0x88C00A6, 0x88C00A6,
                                                                    old.WORDS[0], old.WORDS[0])])
         self.assertEqual(review["states"], 283)
         self.assertEqual(review["independent"], 10)
-        self.assertEqual(review["pending"], ["timer"])
+        self.assertEqual(review["pending"], ["eco"])
         result = await self.apply("lg2")
         self.assertEqual(len(result["functions"]), 10)
         self.assertEqual((await self.manager.async_setup_status(self.device))["registered"], 0)
@@ -252,10 +252,10 @@ class SetupTests(unittest.IsolatedAsyncioTestCase):
                 await self.manager.async_save_model(model, self.manager.revision)
 
     async def test_omissions_keep_slots_review_and_learned_controls(self):
-        config = dict(old.options(), extras=["timer", "turbo"], timerHours=2,
+        config = dict(old.options(), extras=["sleep", "turbo"],
                       extraModes={"turbo": ["cool", "heat"]}, dualExtras=["turbo"])
         await self.collect(config, [lg.encode(x) for x in (*old.WORDS, *old.WORDS[:6])])
-        self.assertEqual(self.draft["plan"][15]["hours"], 2)
+        self.assertEqual(self.draft["plan"][15]["control"], "sleep")
         self.refs[6] = self.refs[15] = self.refs[16] = self.refs[18] = None
         review = await self.run_step("review", refs=self.refs)
         self.assertEqual(review["blocked"], [7])
@@ -268,7 +268,7 @@ class SetupTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(swing[0]["value"], "position_2")
         self.assertEqual(swing[0]["signal_refs"]["press"], self.refs[7])
         turbo, = device["studio"]["rows"][-1]["cells"]
-        self.assertFalse(any(fn["icon"] == "timer" for fn in device["functions"]))
+        self.assertFalse(any(fn["icon"] == "moon" for fn in device["functions"]))
         self.assertFalse(self.manager.function_available(turbo["children"][0]["id"]))
         self.assertEqual(turbo["children"][1]["signal_refs"], {"on": self.refs[19], "off": self.refs[20]})
         restored = self.manager_class(self.hass, self.manager.entry)
@@ -276,23 +276,46 @@ class SetupTests(unittest.IsolatedAsyncioTestCase):
         await restored.async_duplicate(self.device, EMITTER, "Copia parcial", restored.revision)
         self.assertIsNone(restored.model["emitters"][0]["devices"][-1]["studio"]["guide"]["refs"][6])
 
-    async def test_fixed_timer_checks_the_selected_duration_and_control(self):
-        config = dict(old.options(), extras=["timer", "light"], timerHours=1)
+    async def test_scheduling_is_not_a_guided_key_or_a_light_command(self):
+        for routes in ({}, {"timer": ["cool"]}):
+            with self.assertRaises(old.error):
+                setup.plan_for(dict(old.options(), extras=["timer"], extraModes=routes))
+        config = dict(old.options(), extras=["light"])
         timer = 0x8890000 | (60 << 4)
         timer |= lg.checksum(timer)
-        review = await self.collect(config, [lg.encode(x) for x in (*old.WORDS, timer, timer, timer, timer)])
-        self.assertIsNone(setup._auxiliary(lg.encode(timer), "timer", 2))
+        review = await self.collect(config, [lg.encode(x) for x in (*old.WORDS, timer, timer)])
+        self.assertIsNone(setup._auxiliary(lg.encode(timer)))
         self.assertIsNone(setup._auxiliary(lg.encode(timer), "light"))
         self.assertEqual(review["pending"], ["light"])
         device = await self.apply("lg2")
-        timer = device["studio"]["rows"][-1]["cells"][0]
-        self.assertEqual(timer["name"], "Apagar en 1 h")
-        self.assertTrue(self.manager.function_available(timer["id"]))
+        self.assertEqual(len(self.refs), 17)
+        self.assertFalse(any(fn["icon"] == "timer" for fn in device["functions"]))
+        self.assertEqual(review["states"], 283)
+
+    async def test_saved_timer_button_survives_reload_and_new_setup(self):
+        model = self.manager.envelope()["model"]
+        button = model["emitters"][0]["devices"][0]["functions"][0]
+        original_entity = button["entity"]
+        result = await self.manager.async_learn(SOURCE, DEVICE, button["key"], "press")
+        button.update(icon="timer", name="Temporizador",
+                      signal_refs={"press": result["signal_ref"]})
+        await self.manager.async_save_model(model, self.manager.revision)
+        saved = deepcopy(self.manager.model["emitters"][0]["devices"][0])
+        restored = self.manager_class(self.hass, self.manager.entry)
+        await restored.async_load()
+        await restored.async_setup_remote(self.draft, {
+            **self.base, "expected_revision": restored.revision, "operation": "plan", "config": old.options()
+        })
+        self.assertEqual(restored.model["emitters"][0]["devices"][0], saved)
+        self.assertTrue(restored.function_available(button["key"]))
+        self.assertEqual(saved["functions"][0]["signal_refs"], {"press": result["signal_ref"]})
+        self.assertEqual(saved["functions"][0]["entity"], original_entity)
+        self.assertEqual(saved["functions"][0]["icon"], "timer")
 
     async def test_invalid_mode_plans_and_no_captures(self):
         for options in ({"extraModes": {"light": ["cool"]}}, {"extraModes": {"turbo": []}},
                         {"extraModes": {"turbo": ["cool", "cool"]}}, {"dualExtras": ["turbo"]},
-                        {"extraModes": {"turbo": ["dry"]}}, {"timerHours": True}, {"timerHours": 24}):
+                        {"extraModes": {"turbo": ["dry"]}}, {"dualExtras": ["timer"]}):
             with self.assertRaises(old.error):
                 setup.plan_for(dict(old.options(), modes=["cool"], extras=["turbo"], **options))
         await self.run_step("plan", config=old.options())

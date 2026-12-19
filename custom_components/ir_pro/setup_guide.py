@@ -11,7 +11,6 @@ EXTRAS = {
     "eco": ("Eco", "Eco", "leaf"),
     "turbo": ("Turbo", "Turbo", "zap"),
     "sleep": ("Noche", "Sleep", "moon"),
-    "timer": ("Temporizador", "Timer", "timer"),
 }
 MODE_NAMES = {"cool": ("Frío", "Cool"), "heat": ("Calor", "Heat"), "dry": ("Deshumidificar", "Dry"),
               "fan": ("Ventilación", "Fan"), "auto": ("Automático", "Auto")}
@@ -27,12 +26,10 @@ def plan_for(raw):
         guided.invalid()
     by_mode = raw.get("extraModes", {})
     dual_keys = raw.get("dualExtras", [])
-    hours = raw.get("timerHours", 1)
     if (not isinstance(by_mode, dict) or not set(by_mode) <= set(extras)
             or not isinstance(dual_keys, list) or len(dual_keys) > len(by_mode)
             or not all(isinstance(k, str) and k in by_mode for k in dual_keys)
-            or len(dual_keys) != len(set(dual_keys))
-            or type(hours) is not int or not 1 <= hours <= 23):
+            or len(dual_keys) != len(set(dual_keys))):
         guided.invalid()
     plan = guided.build_plan(config, guided.CLIMATE + ["swing"])
     for extra in extras:
@@ -47,17 +44,15 @@ def plan_for(raw):
             for mode in modes:
                 target = guided.build_plan({**config, "mode": mode}, guided.CLIMATE)[0]["state"]
                 for signal in (("on", "off") if extra in dual_keys else ("press",)):
-                    plan.append({"action": "mode_key", "control": extra, "state": target,
-                                 "signal": signal, **({"hours": hours} if extra == "timer" else {})})
+                    plan.append({"action": "mode_key", "control": extra, "state": target, "signal": signal})
             continue
         for attempt in (1, 2):
             target = plan[attempt-1]["state"] if config["limits"][config["mode"]]["step"] else plan[0]["state"]
-            plan.append({"action": "extra", "control": extra, "attempt": attempt, "state": target,
-                         **({"hours": hours} if extra == "timer" else {})})
+            plan.append({"action": "extra", "control": extra, "attempt": attempt, "state": target})
     return config, plan
 
 
-def _auxiliary(code, control=None, hours=None):
+def _auxiliary(code, control=None):
     """Only independent command formats can be replayed as extra keys."""
     word = lg.decode(code)
     pulses = ac_packets.read_pulses(code)
@@ -67,10 +62,6 @@ def _auxiliary(code, control=None, hours=None):
             word = int.from_bytes(packet, "big")
     if word is not None:
         if word == 0x88C00A6 and control in (None, "light"):
-            return ("lg", word)
-        # A fixed relative off timer, never a generic timer toggle.
-        if (word >> 16 == 0x889 and word & 15 == lg.checksum(word)
-                and (control is None or control == "timer" and ((word >> 4) & 4095) == hours * 60)):
             return ("lg", word)
         return None
     if not pulses:
@@ -211,8 +202,8 @@ async def inspect(hass, source, config, plan, refs, records):
             continue
         if step["attempt"] == 2 or not (refs[i] and refs[i+1]):
             continue
-        command = _auxiliary(codes[i], key, step.get("hours"))
-        ok = command and command == _auxiliary(codes[i+1], key, step.get("hours")) and command not in used
+        command = _auxiliary(codes[i], key)
+        ok = command and command == _auxiliary(codes[i+1], key) and command not in used
         extras[key] = refs[i] if ok else None
         if ok:
             used.add(command)
@@ -289,9 +280,6 @@ def make_device(draft, emitter, profile, extras, language):
     for key, ref in extras.items():
         spanish, english, icon = EXTRAS[key]
         name = spanish if es else english
-        if key == "timer":
-            hours = next(step["hours"] for step in draft["plan"] if step.get("control") == key)
-            name = ("Apagar en " if es else "Turn off in ") + str(hours) + " h"
         node = control(name, icon, color="#fff8ad")
         if isinstance(ref, dict):
             node.update(type="by_mode", action="open_group", children=[], modeMap={m: m for m in ref})

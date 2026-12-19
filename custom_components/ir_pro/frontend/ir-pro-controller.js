@@ -690,13 +690,28 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     if(!fields.length){toast('Todos los ajustes se controlan por separado. No hay un estado general que aprender.');return;}
     const settings=existing?copy(existing.settings):projectState(d.state,fields),recordId=existing?.id||uid();
     const initialName=existing?.name||(intent==='adjust'?t('Ajuste')+' · '+configurationLabel(settings,fields.filter(f=>f!=='power')):configurationLabel(settings,fields));
+    const adjust=intent==='adjust'||!fields.includes('power');
+    const mode=settings.mode||d.state.mode;
+    const range=d.guide?.capabilities?.[mode]||d.limits?.[mode];
+    const step=range?.step??1;
+    const lower=settings.temperature+step<=(range?.high??30);
+    const from=settings.temperature+(lower?step:-step);
+    const byDegree=adjust&&fields.includes('temperature')&&!['dry','fan'].includes(mode)&&step&&
+      from>=(range?.low??16)&&from<=(range?.high??30);
+    const prepare=byDegree?h('Pon los demás ajustes del estado y deja la temperatura en {degrees} °C.',{degrees:locale.number(from)}):
+      adjust?h('Prepara los ajustes del estado en el mando. Deja un solo cambio pendiente.'):
+      h(settings.power?'Enciende el mando, pon los ajustes indicados y vuelve a apagarlo.':'Deja el mando encendido. Si ya lo está, no toques nada.');
+    const press=byDegree?h(lower?'Pulsa una vez el botón de bajar para llegar a {degrees} °C.':'Pulsa una vez el botón de subir para llegar a {degrees} °C.',{degrees:locale.number(settings.temperature)}):
+      adjust?h('Pulsa una vez la tecla que completa el ajuste.'):
+      h(settings.power?'Pulsa una vez el botón de encendido.':'Pulsa una vez el botón de apagar.');
     let capture=null;
     const readName=()=>$('#state-record-name').value.trim();
     const readEntity=()=>existing?existing.entity:proposedStateEntity(d,readName(),recordId);
     showModal(existing?'Reaprender señal del estado':'Aprender estado del mando original',
       field('Nombre del estado','<input id="state-record-name" maxlength="120" value="'+esc(initialName)+'">')+
       '<div class="state-entity"><span>'+h(existing?'Entidad':'Entidad que se guardará')+'</span><code id="state-record-entity">'+esc(existing?.entity||proposedStateEntity(d,initialName,recordId))+'</code></div>'+
-      '<p class="small">'+(intent==='adjust'?h('Con el mando encendido, prepara el ajuste anterior. Apunta al receptor y cambia al valor deseado sin pulsar Encender.'):!fields.includes('power')?h('Prepara estos ajustes en el mando original. Apunta al receptor y pulsa la tecla que envía estos ajustes sin cambiar las funciones independientes.'):h(settings.power?'Prepara estos ajustes en el mando original. Con el mando apagado, apunta a {emitter} y pulsa Encender para capturar esta configuración completa.':'Apunta el mando original a {emitter} y pulsa la tecla de apagar. Solo se guardará el estado Apagado.',{emitter:emitterFor(d.id)?.name||{i18n:'tu emisor'}}))+'</p>'+
+      '<ol class="guide-actions"><li><strong>'+h('Apunta hacia otro lado')+'</strong><p>'+prepare+'</p></li>'+
+      '<li><strong>'+h('Apunta a {receiver}',{receiver:emitterFor(d.id)?.name||{i18n:'tu receptor IR'}})+'</strong><p>'+press+'</p></li></ol>'+
       '<div class="state-learn-status listening" id="state-learn-status" role="status" aria-live="polite"><span class="state-learn-symbol">'+glyph('radio')+'</span><strong>'+h('Preparado para recibir la señal')+'</strong><span>'+h('El estado se guardará al recibirla y pulsar «{action}».',{action:{i18n:existing?'Guardar señal':'Guardar estado'}})+'</span></div>'+
       ("<button type=\"button\" class=\"btn\" id=\"retry-state-capture\" hidden>"+h("Volver a escuchar")+"</button><button type=\"button\" class=\"btn\" id=\"test-state-capture\" hidden>"+h("Probar señal")+"</button><p id=\"form-error\" class=\"warning\" role=\"alert\" hidden></p>"),
       [{label:'Cancelar'},{label:existing?'Guardar señal':'Guardar estado',className:'primary',run:async()=>{
@@ -722,7 +737,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
           if(signalBusy||modalSignal.aborted)return;
           const status=$('#state-learn-status'),retry=$('#retry-state-capture'),test=$('#test-state-capture');
           retry.hidden=true;test.hidden=true;save.disabled=true;
-          status.classList.remove('available');status.classList.add('listening');status.innerHTML='<span class="state-learn-symbol">'+glyph('radio')+'</span><strong>'+h('Escuchando el mando original')+'</strong><span>'+h('Apunta al receptor y pulsa {key} en el mando original.',{key:{i18n:intent==='adjust'||!fields.includes('power')?'la tecla correspondiente':settings.power?'Encender':'Apagar'}})+'</span>';
+          status.classList.remove('available');status.classList.add('listening');status.innerHTML='<span class="state-learn-symbol">'+glyph('radio')+'</span><strong>'+h('Escuchando el mando original')+'</strong>';
           try{
             const result=await captureSignal(d,recordId,'press',modalSignal);
             if(disposed||modalSignal.aborted)return;
@@ -964,7 +979,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     const request=(operation,data={})=>queueRequest(()=>api.call('setup',{
       operation,device_id:d.id,expected_revision,...(operation==='plan'?{name:d.name,icon:d.icon,emitter_id:emitter.id}:{}),...data
     }));
-    openGuide({creation:true,reconcile:receiveEnvelope,d,locale,modes,fans,showModal,modalBody,modalFoot,h,field,checkField,selectOptions,glyph,bindText,
+    openGuide({creation:true,receiver:emitter.name,reconcile:receiveEnvelope,d,locale,modes,fans,showModal,modalBody,modalFoot,h,field,checkField,selectOptions,glyph,bindText,
       signal:()=>modalAbort.signal,capture:signal=>captureSignal(d,uid(),'press',signal,sourceId),request,
       finish:result=>{
         if(disposed)return;
@@ -1004,7 +1019,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     const e=model.emitters.find(v=>v.id===emitterId);if(!e)return;
     const hint=()=>{const value=$('#new-device-icon').value;
       modalFoot.lastElementChild.hidden=!['air-vent','wind'].includes(value);
-      bindText($('#template-description'),['air-vent','wind'].includes(value)?'Incluye pantalla, modos, temperatura, ventilador, oscilación y luz. Podrás editar todos los controles.':value==='tv'?'Incluye encendido y apagado, volumen, canales, fuente y teclado numérico. Podrás editar todos los controles.':'Incluye controles editables para aprender las señales de tu mando.');};
+      bindText($('#template-description'),['air-vent','wind'].includes(value)?'«Crear mando» abre una plantilla editable. Incluye pantalla y botones. «Aprender mando» te guía paso a paso con tu mando original.':value==='tv'?'Incluye encendido y apagado, volumen, canales, fuente y teclado numérico. Podrás editar todos los controles.':'Incluye controles editables para aprender las señales de tu mando.');};
     showModal('Añadir dispositivo',field('Nombre del dispositivo',("<input id=\"new-device-name\" maxlength=\"70\""+attr("placeholder","Por ejemplo, Televisor salón")+">"))+field('Icono','<select id="new-device-icon">'+selectOptions(deviceIcons,'air-vent')+'</select>')+'<p id="template-description" class="small muted"></p><p class="small muted">'+esc(e.name)+'</p><p id="form-error" class="warning" hidden></p>',[{label:'Cancelar'},{label:'Crear mando',className:'primary',run:()=>{
       const name=$('#new-device-name').value.trim();if(!name){formError('Escribe un nombre para el dispositivo.');return;}
       const d=newRemote(name,$('#new-device-icon').value);
@@ -1229,13 +1244,13 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
         const modalSignal=modalAbort.signal,save=modalFoot.lastElementChild;
         save.disabled=true;control.disabled=true;
         const status=control.closest('.function-signal-row').querySelector('.function-signal-status');
-        status.className='function-signal-status state-learn-status listening';status.removeAttribute('data-ir-error');status.innerHTML='<span class="state-learn-symbol">'+glyph('radio')+'</span><strong>'+h('Escuchando el mando original')+'</strong><span>'+(draft.type==='by_mode'?h(signal==='off'?'Prepara «{name}» en funcionamiento. Apunta solo al desactivarlo.':signal==='on'?'Prepara «{name}» desactivado. Apunta solo al activarlo.':'Prepara «{name}» y apunta solo en la última pulsación.',{name:node.name}):h('Apunta al receptor y pulsa la tecla de «{name}».',{name:node.name}))+'</span>';
+        status.className='function-signal-status state-learn-status listening';status.removeAttribute('data-ir-error');status.innerHTML='<span class="state-learn-symbol">'+glyph('radio')+'</span><strong>'+h('Escuchando el mando original')+'</strong><span>'+(draft.type==='by_mode'?h(signal==='off'?'Activa «{name}» apuntando hacia otro lado. Después apunta al receptor y pulsa la tecla para desactivarlo.':signal==='on'?'Deja «{name}» desactivado. Apunta al receptor y pulsa la tecla para activarlo.':'Selecciona el modo de «{name}» apuntando hacia otro lado. Luego apunta al receptor y pulsa la tecla una vez.',{name:node.name}):h('Apunta al receptor y pulsa la tecla de «{name}».',{name:node.name}))+'</span>';
         try{
           const result=await captureSignal(d,node.id,signal,modalSignal);
           if(disposed||modalSignal.aborted)return;
           if(!result.signal_ref||!(result.learned||result.captured))throw new Error('No se ha confirmado la recepción de la señal.');
           node.signal_refs={...node.signal_refs,[signal]:result.signal_ref};node.signals={...node.signals,[signal]:true};
-          status.classList.remove('listening');status.classList.add('available');status.innerHTML='<span class="state-learn-symbol">'+glyph('check')+("</span><strong>"+h("Señal recibida")+"</strong><span>"+h("Guarda los cambios para asociarla. Probarla es opcional.")+"</span>");
+          status.classList.remove('listening');status.classList.add('available');status.innerHTML='<span class="state-learn-symbol">'+glyph('check')+("</span><strong>"+h("Señal recibida")+"</strong><span>"+h("Pulsa «Guardar cambios» para conservar la señal. Puedes probarla antes.")+"</span>");
           bindText(control,'Reaprender señal');
           if(!control.parentElement.querySelector('[data-test-function]')){
             const test=document.createElement('button');test.type='button';test.className='btn';bindText(test,'Probar señal');test.dataset.testFunction=node.id;
@@ -1373,7 +1388,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
       } else {
         if(!allowedActions.some(action=>action.value===draft.action))draft.action=allowedActions[0].value;
         if(actionValueChoices(draft.action)&&!actionValueChoices(draft.action).some(option=>option.value===draft.value))draft.value=defaultActionValue(draft.action);
-        target.innerHTML=field('Acción','<select id="button-action">'+actionSelectOptions(allowedActions,draft.action)+'</select>')+(actionValueChoices(draft.action)?field(actionValueLabel(draft.action),'<select id="action-value">'+selectOptions(actionValueChoices(draft.action),draft.value||defaultActionValue(draft.action))+'</select>'):draft.action==='send_state'?("<p class=\"muted small\">"+h("Envía la señal aprendida que corresponde a los ajustes actuales del mando, sin cambiar sus valores.")+"</p>"):draft.action==='learned'?("<p class=\"muted small\">"+h("Aprende la señal del mando original. Probarla es opcional; puedes guardarla en cuanto se reciba.")+"</p>"):'');
+        target.innerHTML=field('Acción','<select id="button-action">'+actionSelectOptions(allowedActions,draft.action)+'</select>')+(actionValueChoices(draft.action)?field(actionValueLabel(draft.action),'<select id="action-value">'+selectOptions(actionValueChoices(draft.action),draft.value||defaultActionValue(draft.action))+'</select>'):draft.action==='send_state'?("<p class=\"muted small\">"+h("Envía la señal aprendida que corresponde a los ajustes actuales del mando, sin cambiar sus valores.")+"</p>"):draft.action==='learned'?("<p class=\"muted small\">"+h("Para grabar una señal, apunta al receptor y pulsa una vez la tecla del mando original. Puedes probarla antes de guardar.")+"</p>"):'');
         $('#button-action')?.addEventListener('change',event=>{draft.action=event.target.value;draft.value=defaultActionValue(draft.action);renderActionFields();},{signal:modalAbort.signal});
         $('#action-value')?.addEventListener('change',event=>{draft.value=event.target.value;renderEntityFields();},{signal:modalAbort.signal});
       }
@@ -1446,7 +1461,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     if(target.hasAttribute('data-guided')||target.hasAttribute('data-configure-remote')){
       if(signalBusy||pendingSaves){toast('Espera a que termine la operación en curso.');return;}
       const sourceId=emitterFor(d.id).sourceId,expected_revision=revision;
-      openGuide({settings:target.hasAttribute('data-configure-remote'),d,locale,modes,fans,showModal,modalBody,modalFoot,h,field,checkField,selectOptions,glyph,bindText,
+      openGuide({settings:target.hasAttribute('data-configure-remote'),receiver:emitterFor(d.id).name,d,locale,modes,fans,showModal,modalBody,modalFoot,h,field,checkField,selectOptions,glyph,bindText,
         signal:()=>modalAbort.signal,capture:signal=>captureSignal(d,uid(),'press',signal),
         request:(operation,data)=>queueRequest(()=>api.call('guided',{operation,device_id:d.id,expected_revision,...data})),
         finish:result=>{if(disposed)return;adoptCommandEnvelope(result,d,sourceId);closeModal();render();}});

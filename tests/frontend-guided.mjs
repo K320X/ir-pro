@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import {initialGuide,guideActive,guideStatus,stepCount,limitTarget} from '../custom_components/ir_pro/frontend/ir-pro-guided.js';
+import {initialGuide,guideActive,guideStatus,stepCount,limitTarget,guideInstruction} from '../custom_components/ir_pro/frontend/ir-pro-guided.js';
+import {createI18n} from '../custom_components/ir_pro/frontend/ir-pro-i18n.js';
+import {messages} from '../custom_components/ir_pro/frontend/ir-pro-translations.js';
 import {exportModel,importModel,findSavedState} from '../custom_components/ir_pro/frontend/ir-pro-model.js';
 import {icon} from '../custom_components/ir_pro/frontend/ir-pro-icons.js';
 
@@ -54,6 +56,42 @@ const routed={...config,extras:['light','turbo'],extraModes:{turbo:['cool','heat
 assert.equal(stepCount(routed),19);
 assert.equal(stepCount({...routed,dualExtras:['turbo']}),21);
 assert.equal(stepCount({...routed,extraModes:{turbo:['heat']}}),18);
+
+// Each instruction is self-contained when revisiting a step. Only the last
+// button press should be aimed at the receiver, even on a half-degree remote.
+for(const language of ['es','en']){
+ const locale=createI18n(language);
+ const modes=[{value:'cool',name:'Frío'},{value:'heat',name:'Calor'},{value:'dry',name:'Deshumidificar'}];
+ const h=(source,params)=>{
+   assert.ok(Object.hasOwn(messages.en,source),source);
+   const label=locale.t(source,params);
+   assert.doesNotMatch(label,/undefined|NaN|\{\w+\}/);
+   return label;
+ };
+ const cfg=structuredClone(config);cfg.limits.cool.step=0.5;
+ const state={power:true,mode:'cool',temperature:24,fan:'low',swing:'off'};
+ const plan=[{action:'on',state},{action:'up',state:{...state,temperature:24.5}},{action:'down',state},
+   {action:'fan',state:{...state,fan:'speed_5'}},{action:'fan',state:{...state,fan:'auto'}},
+   ...['position_1','position_6','auto','off'].map(swing=>({action:'swing',state:{swing}})),
+   {action:'off',state:{power:false}},
+   ...[1,2].map(attempt=>({action:'extra',control:'light',attempt,state:{...state,temperature:attempt===1?24:24.5}})),
+   ...['press','on','off'].map(signal=>({action:'mode_key',control:'turbo',signal,state:{...state,mode:'heat'}})),
+   {action:'mode_key',control:'sleep',signal:'press',state:{...state,mode:'dry'}}];
+ const step=i=>guideInstruction(plan,i,cfg,{modes,locale,h,glyph:icon});
+ const steps=plan.map((_,i)=>step(i));
+ assert.ok(steps.every(s=>s.title&&s.prepare&&s.press));
+ assert.ok(steps[1].prepare.includes('24 °C')&&steps[1].title.includes(locale.number(24.5)));
+ assert.ok(steps[2].prepare.includes(locale.number(24.5))&&steps[2].title.includes('24 °C'));
+ assert.match(steps[3].prepare,/4/);assert.match(steps[3].press,/5/);
+ assert.match(steps[4].press,/FAN/);assert.match(steps[5].press,/SWING.*1/);
+ assert.match(steps[6].press,/SWING.*6/);assert.ok(steps[5].detail.includes(locale.t('Ventilador automático')));
+ assert.notEqual(steps[7].press,steps[8].press);
+ assert.ok(!steps[9].detail);assert.ok(steps[11].prepare.includes(locale.number(24.5)));
+ for(const i of [10,11])assert.match(steps[i].press,/LIGHT OFF/);
+ assert.ok(steps[12].title.includes(locale.t('Calor')));assert.notEqual(steps[13].press,steps[14].press);
+ assert.ok(steps[14].press.includes(locale.t('Omitir paso')));assert.doesNotMatch(steps[15].detail,/°C/);
+ cfg.toggle=true;assert.match(step(7).press,/SWING/);assert.match(step(8).press,/SWING/);
+}
 const combined=structuredClone(d);
 combined.rows[0].cells[1].sendMode='settings';
 combined.guide={enabled:true,config:{...config,modes:['cool','dry']},protocol:'gree64',label:'Gree 64',

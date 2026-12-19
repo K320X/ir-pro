@@ -44,7 +44,9 @@ A calibrated template supplies the remaining bits for supported states. **Dry** 
 
 ## Additional keys and partial learning
 
-For an independent light, economy, turbo, sleep or timer key, the guide checks the same press twice under different climate settings. Skipping the first check also skips the second. Known standalone LG, Midea and Coolix packets and short complementary NEC commands are supported. An unrecognized command stays pending for manual learning. The timer test captures a fixed relative switch-off delay of 1–23 hours. Aim at the receiver only when confirming the delay with **SET**. Skip the test if your remote only offers a clock time.
+First prepare the remote while pointing away. Then aim at the named receiver for exactly one press. For example, to capture fan speed 5, set speed 4 while pointing away and aim only when switching to 5.
+
+For an independent light, economy, turbo or sleep key, the guide checks the same press twice at different temperatures. Skipping the first check also skips the second. Known standalone LG, Midea and Coolix packets and short complementary NEC commands are supported. An unrecognized command stays pending for manual learning. Use Home Assistant automations for schedules. The guide does not capture clock settings or timer commands. Previously learned timer buttons continue to work as ordinary recorded controls.
 
 For **Button by mode**, the guide requests one exact capture per selected mode. **Dual action** requests two per mode for activation and deactivation. These recordings can contain a complete climate setting. The guide never generates unrecorded variants from them. Only entities assigned to the current estimated mode can transmit. With a single action, another press repeats the recording. With dual action, the two recordings must both be present.
 

@@ -52,6 +52,10 @@ The [profile table](docs/protocols.md) lists 38 capture profiles, including subm
 
 IR Pro verifies Home Assistant registrations and availability after setup or duplication. **Check again** refreshes the counts without making a second copy.
 
+### Scheduling power on and off
+
+Use Home Assistant for schedules. The guide skips the remote clock and timer. Existing timer buttons retain their recording and entity ID. For example, schedule a tested Heat at 24 °C state at 06:00 and the Off state at 08:00. If power is a toggle, verify the actual power state before pressing it.
+
 ### Button by mode
 
 Select **Button by mode** in the control editor. For Jet Mode, choose **One action**, record a signal in Cool and another in Heat, and leave the other modes unassigned. Each press repeats the signal for the current mode. The button is greyed out in unassigned modes. You can explicitly reuse a signal across modes if the appliance supports it.

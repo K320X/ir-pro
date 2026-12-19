@@ -6,8 +6,8 @@ function groups(d){
   return d.rows.flatMap(row=>row.cells||[]).flatMap(visit);
 }
 const temperatureModes=['cool','heat','auto'];
-const extras={light:'Luz',eco:'Eco',turbo:'Turbo',sleep:'Noche',timer:'Temporizador'};
-const extraIcons={light:'light',eco:'leaf',turbo:'zap',sleep:'moon',timer:'timer'};
+const extras={light:'Luz',eco:'Eco',turbo:'Turbo',sleep:'Noche'};
+const extraIcons={light:'light',eco:'leaf',turbo:'zap',sleep:'moon'};
 
 export function initialGuide(d) {
   const fan=groups(d).find(item=>item.group==='fan');
@@ -66,10 +66,92 @@ export function stepCount(c) {
       n+(c.extraModes?.[k]?c.extraModes[k].length*(c.dualExtras?.includes(k)?2:1):2),0);
 }
 
+// Describe each capture using the requested state, even after Skip or Previous.
+export function guideInstruction(plan,index,config,{modes,locale,h,glyph}){
+  const {action,state,control,attempt,signal}=plan[index];
+  if(action==='off')return {
+    title:glyph('power')+h('Graba el apagado'),
+    detail:'',
+    prepare:h('Deja el mando encendido. Si ya lo está, no toques nada.'),
+    press:h('Pulsa una vez el botón de apagar.')
+  };
+  // An independent swing packet has no climate fields. Show the last requested
+  // settings as context, without adding them to the recording.
+  const base=action==='swing'?plan.slice(0,index).reverse().find(item=>item.state.fan)?.state:null;
+  const target={...base,...state};
+  const modeName=modes.find(m=>m.value===target.mode).name;
+  const mode=h(modeName);
+  const step=config.limits[target.mode].step;
+  const climate=mode+(step?' · '+locale.number(target.temperature)+' °C':'');
+  const level=fanNames.indexOf(target.fan)+1;
+  const fan=target.fan==='auto'?h('Ventilador automático'):h('Ventilador {number}',{number:level});
+  const detail=climate+' · '+fan;
+  if(action==='extra'||action==='mode_key'){
+    const key=control==='turbo'?'Turbo / Jet Mode':control==='light'?'Luz (LIGHT OFF)':control==='sleep'?'Noche (SLEEP)':extras[control];
+    const params={key:{i18n:key}};
+    const title=glyph(extraIcons[control])+(attempt?h('{key} · {attempt} de 2',{...params,attempt}):
+      h(signal==='off'?'Desactivar {key}':'Activar {key}',params)+' · '+mode);
+    if(signal==='off')return {
+      title,detail:'',
+      prepare:h('Deja la función activada en este modo. Si ya lo está, no toques nada.'),
+      press:h('Pulsa la tecla que desactiva {key}. Si no existe, elige «Omitir paso».',params)
+    };
+    if(attempt===2)return {
+      title,detail,
+      prepare:h('Si la función quedó activa, desactívala. Luego pon {degrees} °C.',{degrees:locale.number(target.temperature)}),
+      press:h('Vuelve a pulsar {key} una vez. Comprobaremos si la señal cambia con la temperatura.',params)
+    };
+    return {
+      title,detail,
+      prepare:h(attempt?'Enciende el mando si hace falta y pon los ajustes de arriba.':'Enciende el mando si hace falta. Si la función está activa, desactívala. Pon los ajustes de arriba.'),
+      press:h('Pulsa {key} una sola vez.',params)
+    };
+  }
+  if(action==='swing'){
+    const number=Number(state.swing.split('_')[1]);
+    const icon=number?'swing-position-'+number:state.swing==='off'?'swing-off':'swing';
+    const title=glyph(icon)+(number?h('Oscilación · Posición {number}',{number}):h(state.swing==='off'?'Parar oscilación':'Oscilación continua'));
+    if(config.toggle)return {
+      title,detail,
+      prepare:h(state.swing==='auto'?'Desactiva la oscilación en el mando si está activa.':'Activa la oscilación en el mando si está parada.'),
+      press:h(state.swing==='auto'?'Pulsa Oscilación (SWING) una vez para que las lamas suban y bajen.':'Pulsa de nuevo Oscilación (SWING) para detener las lamas.')
+    };
+    return {
+      title,detail,
+      prepare:number?h('Mantén estos ajustes. Con Oscilación (SWING), quédate a un toque de la posición {number}.',{number}):
+        h(state.swing==='auto'?'Con SWING, quédate a un toque de la oscilación continua.':
+          config.continuous?'Deja activada la oscilación continua en el mando.':'Mantén los ajustes de arriba y busca la tecla de parada.'),
+      press:number?h('Pulsa SWING una vez para elegir la posición {number}.',{number}):
+        h(state.swing==='auto'?'Pulsa SWING para que las lamas suban y bajen sin parar.':'Pulsa una vez SWING o la tecla que detiene las lamas.')
+    };
+  }
+  const swing=config.stop?'<span class="guide-swing">'+h('Oscilación desactivada')+'</span>':'';
+  if(action==='on')return {
+    title:glyph('power')+h('Graba el encendido'),detail:detail+swing,
+    prepare:h('Enciende el mando, pon los ajustes de arriba y vuelve a apagarlo.'),
+    press:h('Pulsa una vez el botón de encendido.')
+  };
+  if(action==='up'||action==='down'){
+    const up=action==='up';
+    return {
+      title:glyph(up?'plus':'minus')+h(up?'Sube a {degrees} °C':'Baja a {degrees} °C',{degrees:locale.number(target.temperature)}),
+      detail:mode+' · '+fan+swing,
+      prepare:h('Con el mando encendido, pon {degrees} °C y mantén los demás ajustes.',{degrees:locale.number(target.temperature+(up?-step:step))}),
+      press:h(up?'Pulsa una vez el botón de subir (+ o ▲).':'Pulsa una vez el botón de bajar (− o ▼).')
+    };
+  }
+  return {
+    title:glyph(level?'fan-speed-'+config.count+'-'+level:'auto')+(level?h('Ventilador · Velocidad {number}',{number:level}):fan),detail:climate+swing,
+    prepare:level?h('Deja el ventilador en la velocidad {before}. Usa la tecla FAN si necesitas cambiarla.',{before:level-1}):
+      h('Con Ventilador (FAN), quédate a un toque de Automático.'),
+    press:level?h('Pulsa FAN una vez para pasar a {number}.',{number:level}):h('Pulsa FAN una vez para elegir Automático.')
+  };
+}
+
 export function openGuide(ctx) {
   const {d,locale,modes,showModal,modalBody:body,modalFoot:foot,h,field,checkField,selectOptions,glyph,bindText,signal,capture,request,finish}=ctx;
   const config=initialGuide(d),creation=!!ctx.creation;
-  if(creation){config.modes=modes.map(m=>m.value);config.extras=[];config.extraModes={};config.dualExtras=[];config.timerHours=1;}
+  if(creation){config.modes=modes.map(m=>m.value);config.extras=[];config.extraModes={};config.dualExtras=[];}
   const fields=controlledStateFields(d,{power:true});
   const canLearn=['power,mode,temperature,fan','power,mode,temperature,fan,swing'].includes(fields.join());
   if(!canLearn&&!ctx.settings){
@@ -111,13 +193,13 @@ export function openGuide(ctx) {
   function notice(){
     const rule=config.limits[config.mode];
     showModal('Aprendizaje guiado','<div class="guide-settings"><p>'+
-      h('Antes de empezar, comprueba los límites de temperatura, las velocidades del ventilador y la oscilación. Puedes cambiarlos en «Configurar mando».')+'</p>'+
+      h('Antes de empezar, comprueba los datos de tu mando. Para corregirlos, pulsa «Configurar mando».')+'</p>'+
       '<div class="guide-group"><strong>'+h(modes.find(m=>m.value===config.mode).name)+' · '+
       (rule.step?rule.low+'–'+rule.high+' °C':h('Sin ajuste'))+'</strong><span>'+
       (config.count===1?h('1 velocidad'):h('{count} velocidades',{count:config.count}))+(config.automatic?' + '+h('Automático'):'')+'</span><span>'+
       h('Posiciones fijas de oscilación')+' · '+config.positions+(config.continuous?' · '+h('Oscilación continua'):'')+
       (config.stop?' · '+h('Parada de la oscilación'):'')+'</span></div>'+
-      '<strong class="guide-count">'+h('{count} pasos en total',{count:stepCount(config)})+'</strong>'+warning+'</div>',
+      '<strong class="guide-count">'+h('{count} pasos en total',{count:stepCount(config)})+'</strong><p>'+h('Ten el mando original a mano. Al pulsar «Empezar», IR Pro escuchará la primera señal. Podrás repetir u omitir pasos.')+'</p>'+warning+'</div>',
       [{label:'Cancelar'},{label:'Configurar mando',run:settings},{label:'Empezar',className:'primary',run:start}]);
   }
   const settingButtons=[{label:'Cancelar'},{label:'Empezar',className:'primary',run:start}];
@@ -135,12 +217,11 @@ export function openGuide(ctx) {
     const perMode=key in config.extraModes||key==='turbo'&&!config.extras.includes(key);
     return '<div class="guide-extra">'+checkField('extra_'+key,key==='turbo'?'Turbo / Jet Mode':name,config.extras.includes(key))+
       '<div data-extra="'+key+'" class="guide-extra-options" hidden>'+
-      (key==='timer'?select('timerHours','Apagar después de (horas)',numbers(1,23),config.timerHours):'')+
       checkField('per_mode_'+key,'Botón según modo',perMode)+
       '<div class="guide-extra-options" data-extra-modes="'+key+'">'+
       '<div class="setup-options">'+modes.map(m=>checkField(key+'_'+m.value,m.name,selected.includes(m.value))).join('')+'</div>'+
       checkField('dual_'+key,'Doble acción',config.dualExtras.includes(key))+
-      '<span class="small muted">'+h('Con una señal puedes repetir la misma acción. Marca «Doble acción» para aprender también cómo desactivarla.')+'</span></div></div></div>';
+      '<span class="small muted">'+h('Marca «Doble acción» solo si quieres grabar cómo activar y desactivar esta función en cada modo.')+'</span></div></div></div>';
   }
   function settings(){
     const testModes=creation||!config.modes?modes:modes.filter(m=>config.modes.includes(m.value));
@@ -148,24 +229,24 @@ export function openGuide(ctx) {
       (d.guide?'<div class="guide-profile"><strong>'+h(guideName)+'</strong><button class="btn" type="button" name="toggleProfile">'+
         h(d.guide.enabled?'Desactivar perfil':'Activar perfil')+'</button></div>':'')+
       '<div class="guide-pair">'+select('mode','Modo de prueba',testModes,config.mode)+
-      select('step','Paso de temperatura',steps,config.limits[config.mode].step)+'</div>'+
+      select('step','Grados por pulsación',steps,config.limits[config.mode].step)+'</div>'+
       '<div class="guide-pair" data-range>'+['low','high'].map((key,i)=>field(i?'Máxima (°C)':'Mínima (°C)',
         '<input type="number" inputmode="numeric" name="'+key+'" min="1" max="99" step="1" required>')).join('')+'</div>'+
       check('split','Límites distintos para cada modo')+
       (creation?'<div class="guide-group"><strong>'+h('Modos del mando')+'</strong><div class="setup-options">'+
         modes.map(m=>checkField('mode_'+m.value,m.name,config.modes.includes(m.value))).join('')+'</div></div>':'')+
-      '<div class="guide-group">'+select('count','Velocidades del ventilador',numbers(1,5),config.count)+
-      check('automatic','Ventilador automático')+'</div>'+
+      '<div class="guide-group">'+select('count','Velocidades del ventilador sin contar Auto',numbers(1,5),config.count)+
+      check('automatic','También tiene velocidad automática')+'</div>'+
       '<div class="guide-group">'+select('positions','Posiciones fijas de oscilación',numbers(0,6),config.positions)+
-      check('continuous','Oscilación continua')+check('stop','Parada de la oscilación')+
+      check('continuous','Las lamas pueden subir y bajar solas')+check('stop','Se puede detener la oscilación')+
       check('toggle','Un mismo botón para oscilar y parar')+'</div>'+
-      (creation?'<div class="guide-group"><strong>'+h('Teclas adicionales')+'</strong>'+
-        '<span class="small muted">'+h('Una tecla normal se comprueba dos veces. Un botón según modo guarda una pulsación completa por cada modo elegido, incluidos los ajustes que envíe.')+'</span>'+
+      (creation?'<div class="guide-group"><strong>'+h('Teclas opcionales')+'</strong>'+
+        '<span class="small muted">'+h('Marca solo las teclas que quieras usar. Si una tecla hace algo distinto en Frío y Calor, marca «Botón según modo».')+'</span>'+
         Object.entries(extras).map(([key,name])=>extraFields(key,name)).join('')+'</div>':'')+
       '<div class="guide-count" role="status"></div><p class="small muted" data-guide-note></p><p class="small muted">'+
-      h(creation?'Usa Frío o Calor para la prueba. Desactiva los temporizadores y las funciones especiales. Al terminar podrás revisar el mando antes de crearlo.':
-        d.guide?.capabilities?'Este perfil conserva la calibración del mando original. Puedes ajustar los límites o desactivarlo.':
-        '«Guardar límites» aplica solo los grados. «Empezar» inicia la escucha y permite revisar el resultado antes de guardar.')+'</p>'+warning+'</div>',settingButtons,()=>{
+      h(creation?'Usa Frío o Calor. Desactiva las funciones especiales del mando original. Al pulsar «Empezar», IR Pro escuchará la primera señal.':
+        d.guide?.capabilities?'Puedes cambiar los límites de temperatura sin volver a grabar las señales.':
+        'Para cambiar solo la temperatura, pulsa «Guardar límites». Para grabar las señales, pulsa «Empezar».')+'</p>'+warning+'</div>',settingButtons,()=>{
         const life=signal();
         function refresh(){
           const rule=config.limits[config.mode];
@@ -196,7 +277,7 @@ export function openGuide(ctx) {
             }
           }
           note.hidden=creation||!canLearn||!!d.guide?.capabilities||fields.length===4&&['cool','heat'].includes(config.mode)&&rule.step===1&&[3,5].includes(config.count);
-          if(!note.hidden)bindText(note,'En esta configuración se guardan las capturas exactas. Para detectar LG usa Frío o Calor con pasos de 1 °C, 3 o 5 velocidades y oscilación independiente.');
+          if(!note.hidden)bindText(note,'Con estos ajustes se guardará cada señal por separado. La detección de LG requiere Frío o Calor, saltos de 1 °C, 3 o 5 velocidades y oscilación independiente.');
           body.querySelector('.guide-count').hidden=!!d.guide?.capabilities||!canLearn;
           bindText(body.querySelector('.guide-count'),'{count} pasos en total',{count:stepCount(config)});
         }
@@ -237,50 +318,8 @@ export function openGuide(ctx) {
     if(creation){
       config.modes=modes.filter(m=>q('mode_'+m.value).checked).map(m=>m.value);
       config.extras=Object.keys(extras).filter(key=>q('extra_'+key).checked);
-      config.timerHours=Number(q('timerHours').value);
     }
     return true;
-  }
-  function instruction({action,state,control,attempt,hours,signal:side}){
-    if(action==='off')return [h('Apaga el equipo'),h('Con el mando encendido'),h('Apunta al receptor y pulsa Apagar.')];
-    const base=action==='swing'?plan.slice(0,index).reverse().find(item=>item.state.fan)?.state:null;
-    const target={...base,...state};
-    const name=target.mode||config.mode;
-    const mode=h(modes.find(m=>m.value===name).name);
-    const climate=mode+(config.limits[name].step&&target.temperature!=null?' · '+locale.number(target.temperature)+' °C':'');
-    const fan=target.fan==='auto'?h('Ventilador automático'):h('Ventilador {number}',{number:fanNames.indexOf(target.fan)+1});
-    const detail=climate+' · '+fan;
-    if(action==='extra'||action==='mode_key'){
-      const key=control==='turbo'?'Turbo / Jet Mode':extras[control];
-      const verb=side==='on'?h('Activar')+' ':side==='off'?h('Desactivar')+' ':'';
-      const title=glyph(extraIcons[control])+verb+h(key)+(attempt?' · '+attempt+'/2':' · '+mode);
-      if(side==='off')return [title,mode+' · '+h('Función activa'),h(control==='timer'?
-        'Con el temporizador activo, apunta al confirmar la cancelación. Si tu mando no lo permite, omite este paso.':
-        'Deja la función activa en este modo. Apunta solo al hacer la pulsación que la desactiva. Si no existe, omite este paso.')];
-      const prep=h(attempt===2?'Vuelve al mismo estado inicial de la tecla y cambia la temperatura al valor indicado, sin apuntar al receptor.':
-        'Enciende el mando y prepara estos ajustes sin apuntar al receptor.');
-      if(control==='timer'){
-        return [title,detail+' · '+h('Apagar en {hours} h',{hours}),prep+' '+
-          h('Cancela el temporizador anterior si lo hay. Programa el apagado en {hours} h y apunta solo al pulsar SET o confirmar. Si tu mando pide una hora del día, omite este paso.',{hours})];
-      }
-      const press=h(attempt===2?'Apunta al receptor y vuelve a pulsar {key} una vez para repetir la misma acción.':
-        'Apunta al receptor y pulsa {key} una vez.',{key:{i18n:key}});
-      return [title,detail,prep+' '+(action==='mode_key'?h('Si la función ya está activa, desactívala antes de grabar.')+' ':'')+press];
-    }
-    if(action==='swing'){
-      const n=Number(state.swing.split('_')[1]);
-      const icon=n?'swing-position-'+n:state.swing==='off'?'swing-off':'swing';
-      const label=n?h('Posición {number}',{number:n}):h(state.swing==='off'?'Parar oscilación':'Oscilación continua');
-      const hint=n?h('Pulsa Oscilación hasta llegar a la posición {number}. Apunta solo en la pulsación que la selecciona.',{number:n}):
-        h(state.swing==='auto'?'Apunta al pulsar Oscilación para que las lamas suban y bajen.':
-          config.toggle?'Pulsa de nuevo el mismo botón.':'Apunta al pulsar la tecla que detiene la oscilación.');
-      return [glyph(icon)+(n?h('Oscilación')+' · ':'')+label,detail+' · '+label,h('Mantén el modo, la temperatura y el ventilador.')+' '+hint];
-    }
-    const settings=detail+(config.stop?' · '+h('Oscilación desactivada'):'');
-    if(action==='on')return [h('Enciende con estos ajustes'),settings,h('Con el mando apagado, apunta al receptor y pulsa Encender.')];
-    if(action==='up'||action==='down')return [h(action==='up'?'Sube la temperatura un paso':'Baja la temperatura un paso'),settings,
-      h(action==='up'?'Pulsa una vez para subir hasta este valor.':'Pulsa una vez para bajar hasta este valor.')];
-    return [glyph('fan')+h('Cambia la velocidad'),settings,h(state.fan==='auto'?'Pulsa Ventilador para pasar a automático.':'Prepara la velocidad anterior y pulsa Ventilador una vez.')];
   }
   function stop(){
     clearTimeout(timer);
@@ -328,7 +367,7 @@ export function openGuide(ctx) {
     const skipped=refs.flatMap((ref,i)=>ref==null?[i+1]:[]);
     const incompatible=(review.blocked||[]).filter(n=>!skipped.includes(n));
     return (skipped.length?'<p>'+h('Pasos omitidos · {steps}',{steps:skipped.join(', ')})+'</p>':'')+
-      (incompatible.length?'<p>'+h('Se omitirán los pasos incompatibles {steps}. Puedes volver atrás y repetirlos.',{steps:incompatible.join(', ')})+'</p>':'');
+      (incompatible.length?'<p>'+h('No se han reconocido las señales de los pasos {steps}. Usa «Paso anterior» para repetirlos o continúa sin ellas.',{steps:incompatible.join(', ')})+'</p>':'');
   }
   function setupPreview(review){
     const cards=review.rows.map(row=>'<div class="setup-row">'+row.map(item=>item?
@@ -354,13 +393,13 @@ export function openGuide(ctx) {
       '<div class="setup-preview">'+cards+'</div>'+
       (review.togglePower?'<p class="warning">'+h('Esta tecla alterna el encendido. Los ajustes se envían sin cambiarlo.')+'</p>':'')+
       (review.label?'<p>'+h(joint?'El mando envía la oscilación junto con el resto de ajustes.':hasSwing?'La oscilación se envía por separado.':review.togglePower?'Modo, temperatura y ventilador forman el ajuste.':'Encendido, modo, temperatura y ventilador forman el estado.')+'</p>':
-       '<p>'+h('Se guardarán solo las señales compatibles que has capturado. Podrás aprender más estados manualmente.')+'</p>')+
+       '<p>'+h('IR Pro ha reconocido parte del mando. Puedes guardar las señales que funcionan y añadir las demás después.')+'</p>')+
       (caps?'<div class="setup-caps small muted">'+caps+'</div>':'')+
       (pending?'<p>'+h('Pendiente de aprender')+' · '+pending+'</p>':'')+
       (routed?'<div class="setup-caps"><strong>'+h('Botón según modo')+'</strong>'+routed+
         '<p class="small muted">'+h('Cada señal se enviará tal como se grabó. Puede cambiar también la temperatura o el ventilador.')+'</p></div>':'')+
       omissions(review)+
-      '<p class="small muted">'+h('Al crear el mando, IR Pro comprobará las entidades en Home Assistant. Podrás editar la distribución y las teclas.')+'</p></div>';
+      '<p class="small muted">'+h('Pulsa «Crear mando» para guardarlo. Podrás cambiar los botones y usar las entidades en Home Assistant.')+'</p></div>';
   }
   function retry(error,life){
     if(life.aborted)return;
@@ -376,7 +415,7 @@ export function openGuide(ctx) {
     const life=controller.signal;
     foot.children[2].hidden=true;
     foot.children[3].hidden=index===plan.length;
-    bindText(foot.children[1],index?'Paso anterior':'Configuración');
+    bindText(foot.children[1],index?'Paso anterior':'Ajustes');
     body.scrollTop=0;
     if(index===plan.length){
       if(!refs.some(Boolean)){
@@ -406,13 +445,15 @@ export function openGuide(ctx) {
       }catch(error){retry(error,life);}
       return;
     }
-    const [title,detail,hint]=instruction(plan[index]);
+    const {title,detail,prepare,press}=guideInstruction(plan,index,config,ctx);
     body.innerHTML='<div class="guide-step" aria-live="polite"><div class="guide-progress">'+
       h('Paso {index} de {count}',{index:index+1,count:plan.length})+
       '<progress max="'+plan.length+'" value="'+(index+1)+'"></progress></div><h3>'+title+'</h3>'+
-      '<strong class="guide-target">'+detail+'</strong><p>'+hint+'</p>'+
+      (detail?'<strong class="guide-target">'+detail+'</strong>':'')+
+      '<ol class="guide-actions"><li><strong>'+h('Apunta hacia otro lado')+'</strong><p>'+prepare+'</p></li>'+
+      '<li><strong>'+h('Apunta a {receiver}',{receiver:ctx.receiver||{i18n:'tu receptor IR'}})+'</strong><p>'+press+'</p></li></ol>'+
       '<div class="guide-status state-learn-status listening" role="status"><span class="state-learn-symbol">'+glyph('radio')+'</span><strong>'+h('Escuchando el mando original')+'</strong></div>'+
-      '<p class="small muted">'+h('Prepara los cambios apuntando hacia otro lado. Apunta al receptor solo para la última pulsación.')+'</p></div>'+warning;
+      '</div>'+warning;
     try{
       const response=await capture(life);
       if(life.aborted)return;
@@ -498,7 +539,21 @@ export const guideStyles=`
 #ir-remote-studio .guide-step,#ir-remote-studio .guide-summary{text-align:center;line-height:1.55}
 #ir-remote-studio .guide-progress,#ir-remote-studio .guide-profile{display:flex;align-items:center;justify-content:space-between;gap:16px}
 #ir-remote-studio .guide-progress progress{flex:1;min-width:0;width:40%;height:8px;accent-color:var(--accent)}
-#ir-remote-studio .guide-step h3{margin:22px 0 6px;font-size:19px}
+#ir-remote-studio .guide-step h3{margin:18px 0 4px;font-size:19px;line-height:1.3}
+#ir-remote-studio .guide-actions{display:grid;gap:14px;text-align:left;list-style:none;padding:0;margin:18px 0 0;counter-reset:guide-action;line-height:1.45}
+#ir-remote-studio .guide-actions li{position:relative;padding-left:34px;counter-increment:guide-action;overflow-wrap:anywhere}
+#ir-remote-studio .guide-actions li::before{content:counter(guide-action);position:absolute;left:0;top:-1px;display:grid;place-items:center;width:24px;height:24px;border:1px solid var(--line);border-radius:50%;font-weight:600;background:var(--control)}
+#ir-remote-studio .guide-actions li:last-child::before{color:var(--accent);border-color:var(--accent)}
+#ir-remote-studio .guide-actions p{margin:3px 0 0;font-size:14px}
+#ir-remote-studio .guide-step .guide-status{margin:12px auto 0}
+#ir-remote-studio .guide-step .guide-target{display:block;text-wrap:balance;font-size:14px}
+#ir-remote-studio .guide-swing{display:block}
+@media(max-height:680px){
+ #ir-remote-studio .guide-step h3{margin-top:10px}
+ #ir-remote-studio .guide-actions{gap:9px;margin-top:12px}
+ #ir-remote-studio .guide-step .guide-status{margin-block:6px 0;min-height:84px;gap:4px}
+ #ir-remote-studio .guide-step .state-learn-symbol{width:46px;height:46px}
+}
 #ir-remote-studio .guide-status{margin:14px auto;min-height:110px}
 #ir-remote-studio .guide-status .state-learn-symbol{background:#0878ce29;border:2px solid #42b6ff;color:#42b6ff;box-shadow:0 0 18px #138ffc44}
 #ir-remote-studio .guide-status.received .state-learn-symbol{animation:ir-guide-flash .5s ease-out both}
