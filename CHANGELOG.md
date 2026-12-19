@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.4.1 (Unreleased)
+## 1.4.1
 
 - Add mode-specific IR buttons with one repeatable command or an optional activation and deactivation pair per mode. Restrict panel and automation sends to assigned modes.
 - Separate remote setup from guided learning. Show how to prepare each step and which button to press while aiming at the receiver. Allow skipping and repeating steps. Leave scheduling to Home Assistant and preserve previously learned timer buttons.
