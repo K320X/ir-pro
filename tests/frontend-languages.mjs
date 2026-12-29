@@ -152,6 +152,58 @@ console.log('Live language changes retain editor and entity drafts, input select
  const childName=h.control('[data-child-name]');childName.value='Oscilación personalizada';await childName.emit('input');await h.button(scope.locale.t('Cancelar')).click();assert.deepEqual(h.calls,[]);
 }
 
+// Exercise the real transmitter picker, external receiver and saved model in both languages.
+for(const language of ['es','en']){
+ const h=controlEditorHarness(language),{scope}=h,t=key=>scope.locale.t(key);
+ scope.catalog=[
+  {id:'source',name:'Existing',available:true},
+  {id:'offline',name:'Unavailable',entity_id:'infrared.offline',model:'Proxy',available:false},
+  {id:'tx',name:'Studio <IR>',entity_id:'infrared.studio',model:'Proxy',available:true,canLearn:false,receiverId:''},
+  {id:'pair',name:'Paired',entity_id:'infrared.pair',model:'Pair',available:true,canLearn:true,receiverId:'rx'},
+ ];
+ scope.receivers=[{id:'rx',entity_id:'infrared.office',name:'Desk <IR>',available:true},{id:'missing',name:'Missing',entity_id:'remote.missing',available:false}];
+ vm.runInContext(['editReceiver','emitterMenu','addEmitter'].map(extract).join('\n'),scope);
+ const original=scope.exportModel(scope.model).emitters[0];
+ vm.runInContext('addEmitter()',scope);
+ assert.equal(scope.$('[data-source="source"]'),null);
+ assert.ok(h.control('[data-source="offline"]').disabled);
+ assert.ok(!h.control('[data-source="tx"]').disabled);
+ assert.ok(h.control('[data-source="tx"]').textContent.includes(t('Solo emitir')));
+ await h.button(t('Siguiente')).click();
+ assert.equal(h.control('#ir-receiver').value,'');
+ assert.ok(h.control('option[value="missing"]').disabled);
+ assert.equal(h.control('#emitter-name').value,'Studio <IR>');
+ await h.button(t('Añadir emisor')).click();
+ const saved=()=>h.calls.at(-1)[1].model.emitters;
+ assert.equal(saved()[1].receiverId,'');
+ assert.deepEqual(saved()[0],plain(original));
+ assert.equal(scope.importModel({emitters:saved()}).emitters[1].receiverId,'');
+ assert.equal(h.calls.length,1);
+ vm.runInContext('emitterMenu(model.emitters[1].id)',scope);
+ await h.control('[data-emitter-action="receiver"]').click();
+ await h.change('#ir-receiver','rx');
+ await h.button(t('Guardar')).click();
+ assert.equal(saved()[1].receiverId,'rx');
+ assert.equal(saved()[1].sourceId,'tx');
+ assert.equal(vm.runInContext('receiverName(model.emitters[1])',scope),'Desk <IR>');
+ assert.deepEqual(saved()[0],plain(original));
+ vm.runInContext('addEmitter()',scope);
+ await h.button(t('Siguiente')).click();
+ assert.equal(h.control('#ir-receiver').value,'rx');
+ await h.button(t('Cancelar')).click();
+ assert.equal(h.calls.length,2);
+ vm.runInContext('emitterMenu(model.emitters[1].id)',scope);
+ await h.control('[data-emitter-action="receiver"]').click();
+ await h.change('#ir-receiver','');
+ scope.rejectSave={code:'invalid_model'};
+ await h.button(t('Guardar')).click();
+ assert.equal(scope.model.emitters[1].receiverId,'rx');
+ assert.equal(scope.saveFailed,false);
+ assert.equal(scope.modal.open,true);
+ assert.equal(h.control('#form-error').hidden,false);
+}
+console.log('Transmitter discovery, send-only setup and external receiver editing passed in both languages.');
+
 // A language switch during the real asynchronous capture keeps the operation
 // and its user-edited name alive. Completion uses the new language once, then
 // can be saved without changing the captured IR reference or state settings.

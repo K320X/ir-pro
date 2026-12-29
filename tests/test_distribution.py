@@ -34,6 +34,7 @@ class DistributionTests(unittest.TestCase):
         self.assertTrue(self.manifest["issue_tracker"].startswith("https://"))
         self.assertEqual(self.manifest["categories"], ["buttons_remotes", "climate.heat_pumps_air_conditioning"])
         self.assertEqual(self.manifest["connectivity"], ["infrared"])
+        self.assertIn("infrared", self.manifest["dependencies"])
         hacs = json.loads(read(ROOT / "hacs.json"))
         self.assertEqual(hacs["name"], self.manifest["name"])
         self.assertFalse(hacs.get("zip_release"))

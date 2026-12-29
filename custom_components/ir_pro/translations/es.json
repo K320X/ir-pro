@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "IR Pro",
-        "description": "Crea mandos visuales con tus emisores Broadlink existentes. La integración comienza vacía. Añade los emisores y dispositivos desde el panel IR Pro."
+        "description": "Crea mandos visuales con tus emisores de infrarrojos de Home Assistant. La integración comienza vacía. Añade los emisores y dispositivos desde el panel IR Pro."
       }
     },
     "abort": {
@@ -12,6 +12,12 @@
     }
   },
   "exceptions": {
+    "select_receiver": {
+      "message": "Selecciona un receptor en el menú del emisor para aprender señales."
+    },
+    "receiver_unavailable": {
+      "message": "El receptor seleccionado no está disponible. Revisa el menú del emisor."
+    },
     "mode_button_empty": {
       "message": "El botón según modo necesita al menos una señal propia."
     },

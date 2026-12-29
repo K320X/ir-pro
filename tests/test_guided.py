@@ -508,6 +508,38 @@ class GuidedTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(panels, seen)
         self.assertEqual(self.hass.services.calls, [])
 
+    async def test_copy_broadlink_history_to_native_preserves_automation_ids_and_signals(self):
+        await self.prepare_full_remote()
+        m = self.manager
+        original = deepcopy(m.model["emitters"][0])
+        registry = {row.unique_id: row.entity_id for row in self.hass.er.entities.values()
+                    if row.platform == "ir_pro"}
+        source = SimpleNamespace(id=uuid4().hex, entity_id="infrared.led", platform="esphome",
+                                 device_id="proxy", disabled_by=None, unique_id="led", config_entry_id="esp")
+        self.hass.er.entities[source.entity_id] = source
+        self.hass.ir_emitters.append(source.entity_id)
+        self.hass.states.values[source.entity_id] = SimpleNamespace(state="unknown", name="LED")
+        model = deepcopy(m.model)
+        target = dict(id=uuid4().hex, sourceId=source.id, name="IR nuevo", devices=[],
+                      model="Proxy", receiverId="")
+        model["emitters"].append(target)
+        await m.async_save_model(model, m.revision)
+        before = self.path.read_bytes()
+        await m.async_duplicate(DEVICE, target["id"], "Nuevo", m.revision)
+        self.assertEqual(before, self.path.read_bytes())
+        self.assertEqual(m.model["emitters"][0], original)
+        self.assertTrue(all(self.hass.er.async_get(entity).unique_id == key for key, entity in registry.items()))
+        self.assertFalse(self.hass.ir_sent or self.hass.services.calls)
+        clone = m.model["emitters"][1]["devices"][0]
+        saved = clone["studio"]["savedStates"]
+        rows = (await m.async_state_entities(clone["id"]))["rows"]
+        self.assertEqual((len(saved), len(rows)), (18, 265))
+        self.assertEqual(len({r["entity"] for r in rows + saved}), 283)
+        self.path.unlink()  # The fixture is temporary. The copy must be self-contained.
+        for key in (saved[0]["id"], rows[0]["id"]):
+            await m.async_press(key)
+        self.assertEqual([uid for uid, _ in self.hass.ir_sent], [source.id, source.id])
+
     async def test_duplicate_full_guide_across_rooms_and_duplicate_the_copy(self):
         await self.prepare_full_remote()
         target = await self.add_emitter()

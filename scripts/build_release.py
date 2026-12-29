@@ -24,6 +24,7 @@ def build(output: Path) -> dict:
     # order there and on the Linux runners.
     files.sort(key=lambda path: path.relative_to(COMPONENT).as_posix())
     required = {"LICENSE", "__init__.py", "config_flow.py", "manifest.json", "frontend/ir-pro-panel.js",
+                "ir_native.py", "ir_signals.py",
                 "translations/en.json", "translations/es.json", "brand/icon.png", "brand/icon@2x.png"}
     missing = required.difference(path.relative_to(COMPONENT).as_posix() for path in files)
     if missing:

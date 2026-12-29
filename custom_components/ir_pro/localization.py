@@ -18,6 +18,8 @@ def normalize_language(language: Any) -> str:
 # key, existing Spanish diagnostic, English presentation. Explicit keys also
 # serve as native Home Assistant exception translation keys.
 MESSAGES = (
+    ("select_receiver", "Selecciona un receptor en el menú del emisor para aprender señales.", "Select a receiver in the transmitter menu to learn signals."),
+    ("receiver_unavailable", "El receptor seleccionado no está disponible. Revisa el menú del emisor.", "The selected receiver is unavailable. Check the transmitter menu."),
     ("incomplete_copy", "No se han podido leer todas las señales del mando original. No se ha creado una copia parcial.", "Some signals could not be read from the original remote. No partial copy was created."),
     ("operation_failed", "No se ha podido completar la operación.", "Unable to complete the operation."),
     ("permission_denied", "Solo los administradores pueden realizar esta operación.", "Only administrators can perform this operation."),

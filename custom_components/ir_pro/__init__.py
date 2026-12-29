@@ -1,4 +1,4 @@
-"""IR Pro: visual IR remotes using existing Home Assistant Broadlink entities."""
+"""IR Pro: visual IR remotes using Home Assistant infrared and Broadlink entities."""
 
 from pathlib import Path
 

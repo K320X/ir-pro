@@ -1,8 +1,8 @@
-"""IR Pro's durable state, Broadlink adapter and real command execution."""
+"""IR Pro's durable state, IR transports and real command execution."""
 
 import asyncio
 from collections.abc import Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from copy import deepcopy
 from itertools import batched
 import logging
@@ -11,12 +11,12 @@ import time
 from typing import Any
 from uuid import UUID, uuid4
 
-from homeassistant.const import EVENT_STATE_CHANGED, STATE_ON
+from homeassistant.const import EVENT_STATE_CHANGED, STATE_UNAVAILABLE
 from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.storage import Store
 
-from . import ac_extended, ac_profiles, ac_protocols, duplication, guided, presets, setup_guide
+from . import ac_extended, ac_profiles, ac_protocols, duplication, guided, ir_native, ir_signals, presets, setup_guide
 from .const import DOMAIN, EMPTY_MODEL, LEARN_TIMEOUT, STORAGE_KEY, STORAGE_VERSION, VERSION
 from .errors import IRProError
 from .localization import normalize_language
@@ -41,7 +41,7 @@ class LearnSession:
         self.cancelled = False
 
     def cancel(self) -> asyncio.Task | None:
-        """Stop polling once and let the caller wait for Broadlink's cleanup."""
+        """Stop listening once and wait for the receiver's cleanup."""
         task = self.listener
         if task is not None and not task.done():
             if not self.cancelled and not task.cancelling():
@@ -86,33 +86,49 @@ class IRProManager:
     def registry(self):
         return er.async_get(self.hass)
 
-    def catalog(self) -> list[dict]:
-        """Enumerate existing supported entities. Never create/add an emitter."""
-        result = []
-        device_registry = dr.async_get(self.hass)
-        for source in self.registry.entities.values():
-            if source.platform != "broadlink" or not source.entity_id.startswith("remote."):
-                continue
-            state = self.hass.states.get(source.entity_id)
-            device = device_registry.async_get(source.device_id) if source.device_id else None
-            result.append({
-                "id": source.id, "entity_id": source.entity_id, "device_id": source.device_id,
-                "name": (state.name if state else None) or source.name or source.original_name or source.entity_id,
-                "model": (device.model if device else None) or "Broadlink",
-                "available": bool(state and state.state == STATE_ON and not source.disabled_by),
-                "canLearn": bool(state and int(state.attributes.get("supported_features", 0)) & 1),
-                "ambient": self._ambient_readings(source.device_id),
-            })
-        return sorted(result, key=lambda item: (item["name"].casefold(), item["id"]))
+    def _catalogs(self):
+        """Show each physical Broadlink once, and suggest only unambiguous pairs."""
+        devices = dr.async_get(self.hass)
+        sources, receivers = ir_native.endpoints(
+            self.hass, {e["sourceId"] for e in self.model["emitters"]}
+        )
 
-    def _ambient_readings(self, device_id: str | None) -> dict:
-        """Use public HA sensor states belonging to this Broadlink hardware."""
+        def describe(entry):
+            state = self.hass.states.get(entry.entity_id)
+            device = devices.async_get(entry.device_id) if entry.device_id else None
+            name = ((state.name if state else None) or entry.name or entry.original_name
+                    or (device and device.name) or entry.entity_id)
+            return {
+                "id": entry.id, "entity_id": entry.entity_id, "device_id": entry.device_id,
+                "name": name, "model": (device.model if device else None) or entry.platform.title(),
+                "available": ir_native.available(self.hass, entry),
+            }
+
+        def sort_key(item):
+            return item["name"].casefold(), item["entity_id"]
+
+        result = []
+        for source in sources:
+            local = [r for r in receivers if source.device_id and r.device_id == source.device_id
+                     and ir_native.available(self.hass, r)]
+            suggested = source.id if source in receivers else local[0].id if len(local) == 1 else ""
+            result.append({
+                **describe(source), "canLearn": bool(suggested), "receiverId": suggested,
+                "ambient": self._ambient_readings(source.device_id, source.platform),
+            })
+        return sorted(result, key=sort_key), sorted(map(describe, receivers), key=sort_key)
+
+    def catalog(self) -> list[dict]:
+        return self._catalogs()[0]
+
+    def _ambient_readings(self, device_id: str | None, platform: str) -> dict:
+        """Only sensor entities on the physical transmitter and its integration."""
         if not device_id:
             return {}
         result = {}
         entries = er.async_entries_for_device(self.registry, device_id)
         for entity in sorted(entries, key=lambda item: item.entity_id):
-            if entity.platform != "broadlink" or entity.device_id != device_id or entity.disabled_by or not entity.entity_id.startswith("sensor."):
+            if entity.platform != platform or entity.device_id != device_id or entity.disabled_by or not entity.entity_id.startswith("sensor."):
                 continue
             state = self.hass.states.get(entity.entity_id)
             if not state or not isinstance(state.state, (str, int, float)) or isinstance(state.state, bool):
@@ -157,9 +173,10 @@ class IRProManager:
                     }
                 if "studio" in device:
                     sync_studio(device["studio"], device["functions"])
+        catalog, receivers = self._catalogs()
         response = {
             "model": deepcopy(self.model), "revision": self.revision,
-            "catalog": self.catalog(), "version": VERSION,
+            "catalog": catalog, "receivers": receivers, "version": VERSION,
         }
         # No raw codes or private guided references are exposed to the UI.
         for emitter in response["model"]["emitters"]:
@@ -196,6 +213,11 @@ class IRProManager:
                 for field in ("source_id", "device_id", "function_key", "signal", "device", "command")
             ) or record["signal"] not in ("press", "on", "off"):
                 raise IRProError("storage_error", "Hay una referencia de señal guardada no válida.")
+            if record["command"].startswith(ir_signals.RAW):
+                try:
+                    ir_signals.decode(record["command"])
+                except (ValueError, TypeError, RecursionError):
+                    raise IRProError("storage_error", "Hay una referencia de señal guardada no válida.") from None
             record["tested"] = record.get("tested") is True
             record["verified"] = record.get("verified") is True
             record["captured"] = record.get("captured") is True
@@ -278,12 +300,24 @@ class IRProManager:
 
     def _source(self, source_id: str):
         source = self.registry.async_get(source_id)
-        if not source or source.platform != "broadlink" or not source.entity_id.startswith("remote."):
+        if not source or source.id != source_id or not ir_native.is_emitter(self.hass, source):
             raise IRProError("source_unavailable", "El emisor ya no está disponible en Home Assistant.")
-        state = self.hass.states.get(source.entity_id)
-        if source.disabled_by or not state or state.state != STATE_ON:
+        if not ir_native.available(self.hass, source):
             raise IRProError("source_unavailable", "El emisor está desconectado o desactivado.")
-        return source, state
+        return source, self.hass.states.get(source.entity_id)
+
+    def _learning_receiver(self, source_id):
+        """Never silently substitute a receiver after a rename, deletion or outage."""
+        source, _ = self._source(source_id)
+        emitter = next((e for e in self.model["emitters"] if e["sourceId"] == source_id), {})
+        receiver_id = emitter.get("receiverId", source_id if ir_native.legacy(source) else "")
+        if not receiver_id:
+            raise IRProError("invalid_signal", "Selecciona un receptor en el menú del emisor para aprender señales.")
+        receiver = self.registry.async_get(receiver_id)
+        if (not receiver or receiver.id != receiver_id or not ir_native.available(self.hass, receiver)
+                or not ir_native.is_receiver(self.hass, receiver)):
+            raise IRProError("source_unavailable", "El receptor seleccionado no está disponible. Revisa el menú del emisor.")
+        return receiver
 
     def function_available(self, key: str) -> bool:
         found = self.find_function(key)
@@ -342,12 +376,25 @@ class IRProManager:
                     if not registry_event or data.get("action") != "remove":
                         return
                 self._source_changed = True
+            elif entity_id.startswith("infrared."):
+                # Timestamps change on every IR frame. Only availability affects the panel.
+                old, new = data.get("old_state"), data.get("new_state")
+                if not registry_event and old and new and (
+                    (old.state == STATE_UNAVAILABLE) == (new.state == STATE_UNAVAILABLE)
+                ):
+                    return
+                self._source_changed = True
             elif entity_id.startswith("sensor."):
                 sensor = self.registry.async_get(entity_id)
-                if not sensor or sensor.platform != "broadlink" or not sensor.device_id:
+                if not sensor or not sensor.device_id:
                     if not registry_event or data.get("action") != "remove":
                         return
-                elif not any(source.platform == "broadlink" and source.entity_id.startswith("remote.")
+                elif (not registry_event and "new_state" in data and not any(
+                    state and state.attributes.get("device_class") in ("temperature", "humidity")
+                    for state in (data.get("old_state"), data.get("new_state"))
+                )):
+                    return
+                elif not any(source.platform == sensor.platform and ir_native.is_emitter(self.hass, source)
                              for source in er.async_entries_for_device(self.registry, sensor.device_id)):
                     return
             elif registry_event and entity_id.startswith(("button.", "switch.")) and data.get("old_entity_id"):
@@ -427,8 +474,14 @@ class IRProManager:
                 raise IRProError("invalid_model", "El emisor no está disponible en Home Assistant.")
             target = duplication.new_device(model, emitter, original, name.strip(), self.registry.entities)
             source_id = source["sourceId"]
-            await duplication.attach_signals(self.hass, self.registry.async_get(source_id),
-                                             source_id, original, emitter["sourceId"], target, records)
+            destination = self.registry.async_get(emitter["sourceId"])
+            if source_id != emitter["sourceId"] and (not destination or destination.id != emitter["sourceId"]):
+                raise IRProError("source_unavailable", "El emisor ya no está disponible en Home Assistant.")
+            await duplication.attach_signals(
+                self.hass, self.registry.async_get(source_id), source_id, original,
+                emitter["sourceId"], target, records,
+                native=bool(destination and destination.entity_id.startswith("infrared.")),
+            )
             emitter["devices"].append(target)
             # All device data comes from our own saved model, including historical
             # captures that may have a different scope than the current controls.
@@ -452,6 +505,14 @@ class IRProManager:
                 candidate, validation_current, {source["id"] for source in self.catalog()},
                 self.signals, set(self.registry.entities),
             )
+            previous = {e["id"]: e.get("receiverId") for e in self.model["emitters"]}
+            for emitter in model["emitters"]:
+                receiver_id = emitter.get("receiverId")
+                if receiver_id and previous.get(emitter["id"]) != receiver_id:
+                    receiver = self.registry.async_get(receiver_id)
+                    if (not receiver or receiver.id != receiver_id or not ir_native.is_receiver(self.hass, receiver)
+                            or not ir_native.available(self.hass, receiver)):
+                        raise IRProError("invalid_model", "El receptor seleccionado no está disponible. Revisa el menú del emisor.")
             # Old drafts are never a source of trusted signals or estimated state.
             referenced = {ref for e in model["emitters"] for d in e["devices"] for f in d["functions"] for ref in f["signal_refs"].values()}
             referenced.update(ref for e in model["emitters"] for d in e["devices"]
@@ -491,6 +552,16 @@ class IRProManager:
 
     async def _remote_call(self, source_id: str, service: str, record: dict, *, validate_only: bool = False) -> None:
         source, _ = self._source(source_id)
+        if not ir_native.legacy(source):
+            if service != "send_command" or validate_only:
+                raise IRProError("invalid_signal", "Este emisor no permite aprender señales.")
+            try:
+                async with asyncio.timeout(LEARN_TIMEOUT):
+                    await ir_native.send(self.hass, source, record["command"])
+            except Exception as err:
+                _LOGGER.debug("Infrared send failed (%s)", type(err).__name__)
+                raise IRProError("command_failed", "No se ha podido completar la operación con el emisor.") from None
+            return
         data = {"entity_id": source.entity_id, "device": record["device"], "command": record["command"]}
         if service == "learn_command":
             data["command_type"] = "ir"
@@ -515,10 +586,33 @@ class IRProManager:
             message = "No se ha capturado una señal válida. Vuelve a aprenderla." if validate_only else "No se ha podido completar la operación con el emisor."
             raise IRProError("learn_failed" if service == "learn_command" or validate_only else "command_failed", message) from None
 
+    async def _receive_native(self, receiver, source_id):
+        """One subscription per explicit learn operation. No test transmission."""
+        try:
+            async with asyncio.timeout(LEARN_TIMEOUT):
+                command = await ir_native.receive(self.hass, receiver)
+            source, _ = self._source(source_id)
+            if ir_native.legacy(source):
+                return ir_signals.PACKET + ir_signals.packet(command)
+            return command
+        except IRProError:
+            raise
+        except Exception as err:
+            _LOGGER.debug("Infrared capture failed (%s)", type(err).__name__)
+            raise IRProError("learn_failed", "No se ha capturado una señal válida. Vuelve a aprenderla.") from None
+
+    def _lock_key(self, source_id):
+        # A combined proxy has separate HA IDs for its LED and receiver.
+        # Avoid learning our own sends when another remote borrows that receiver.
+        endpoint = self.registry.async_get(source_id)
+        if endpoint and endpoint.device_id and endpoint.entity_id.startswith("infrared."):
+            return "infrared:" + endpoint.device_id
+        return source_id
+
     def _operation_lock(self, source_id: str) -> asyncio.Lock:
         if self._closing:
             raise IRProError("source_unavailable", "IR Pro se está recargando.")
-        lock = self._source_locks.setdefault(source_id, asyncio.Lock())
+        lock = self._source_locks.setdefault(self._lock_key(source_id), asyncio.Lock())
         if lock.locked() or time.monotonic() < self._cooldowns.get(source_id, 0):
             raise IRProError("busy", "El emisor está ocupado. Espera a que termine la operación.")
         return lock
@@ -555,11 +649,10 @@ class IRProManager:
                 UUID(function_key)
             except (ValueError, TypeError, AttributeError) as err:
                 raise IRProError("invalid_signal", "La función nueva necesita un identificador válido.") from err
-        _, state = self._source(source_id)
-        if not int(state.attributes.get("supported_features", 0)) & 1:
-            raise IRProError("invalid_signal", "Este emisor no permite aprender señales.")
-        lock = self._operation_lock(source_id)
-        async with lock:
+        receiver = self._learning_receiver(source_id)
+        tx_lock = self._operation_lock(source_id)
+        rx_lock = self._operation_lock(receiver.id)
+        async with tx_lock, (rx_lock if rx_lock is not tx_lock else nullcontext()):
             task = asyncio.current_task()
             self._operations.add(task)
             reference = uuid4().hex
@@ -574,7 +667,10 @@ class IRProManager:
                 session = session or LearnSession()
                 session.listener = task
                 try:
-                    await self._remote_call(source_id, "learn_command", record)
+                    if ir_native.legacy(receiver):
+                        await self._remote_call(receiver.id, "learn_command", record)
+                    else:
+                        record["command"] = await self._receive_native(receiver, source_id)
                 except asyncio.CancelledError:
                     if not session.cancelled or self._closing:
                         raise
@@ -583,12 +679,20 @@ class IRProManager:
                     session.listener = None
                 if session.cancelled:
                     return {"cancelled": True}
-                # The native learning service can swallow capture timeouts.
-                # Validate the unique new command through its public service.
-                await self._remote_call(source_id, "send_command", record, validate_only=True)
-                self._source(source_id)
+                if ir_native.legacy(receiver):
+                    # Broadlink can swallow capture timeouts. Validate without transmission.
+                    await self._remote_call(receiver.id, "send_command", record, validate_only=True)
+                    if receiver.id != source_id:
+                        code, = await guided.async_codes(self.hass, receiver, [record])
+                        try:
+                            record["command"] = ir_signals.PACKET + (code or "")
+                            ir_signals.decode(record["command"])
+                        except (ValueError, TypeError):
+                            raise IRProError("learn_failed", "No se ha capturado una señal válida. Vuelve a aprenderla.") from None
                 record["captured"] = True
                 async with self._lock:
+                    if self._learning_receiver(source_id).id != receiver.id:
+                        raise IRProError("invalid_signal", "El dispositivo ha cambiado durante el aprendizaje.")
                     if draft is not None:
                         if draft.get("records") is not captures or draft["revision"] != self.revision:
                             guided.invalid()
@@ -699,7 +803,7 @@ class IRProManager:
                 emitter = next((e for e in self.model["emitters"] if e["id"] == msg.get("emitter_id")), None)
                 if not emitter:
                     guided.invalid()
-                self._source(emitter["sourceId"])
+                self._learning_receiver(emitter["sourceId"])
                 draft.clear()
                 draft.update(id=device_id, name=name.strip(), icon=icon, emitter=emitter["id"],
                              source=emitter["sourceId"], config=config, plan=plan, revision=self.revision,
@@ -783,6 +887,7 @@ class IRProManager:
                 config = guided.options(config)
                 plan = guided.build_plan(config, fields)
                 if operation == "plan":
+                    self._learning_receiver(source_id)
                     return {"plan": plan}
                 if operation not in ("review", "apply"):
                     guided.invalid()

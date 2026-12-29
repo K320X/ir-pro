@@ -1,4 +1,4 @@
-import {controlledStateFields} from './ir-pro-model.js?v=1.4.1';
+import {controlledStateFields} from './ir-pro-model.js?v=1.5.0';
 
 const fanNames=['low','medium','high','speed_4','speed_5'];
 function groups(d){
@@ -153,7 +153,7 @@ export function openGuide(ctx) {
   const config=initialGuide(d),creation=!!ctx.creation;
   if(creation){config.modes=modes.map(m=>m.value);config.extras=[];config.extraModes={};config.dualExtras=[];}
   const fields=controlledStateFields(d,{power:true});
-  const canLearn=['power,mode,temperature,fan','power,mode,temperature,fan,swing'].includes(fields.join());
+  const canLearn=!ctx.sendOnly&&['power,mode,temperature,fan','power,mode,temperature,fan,swing'].includes(fields.join());
   if(!canLearn&&!ctx.settings){
     showModal('Aprendizaje guiado','<p>'+h('Para esta prueba, configura encendido, modo, temperatura y ventilador como ajustes del mando. La oscilación puede ser independiente.')+'</p>',[{label:'Cancelar'}]);
     return;
@@ -245,7 +245,7 @@ export function openGuide(ctx) {
         Object.entries(extras).map(([key,name])=>extraFields(key,name)).join('')+'</div>':'')+
       '<div class="guide-count" role="status"></div><p class="small muted" data-guide-note></p><p class="small muted">'+
       h(creation?'Usa Frío o Calor. Desactiva las funciones especiales del mando original. Al pulsar «Empezar», IR Pro escuchará la primera señal.':
-        d.guide?.capabilities?'Puedes cambiar los límites de temperatura sin volver a grabar las señales.':
+        d.guide?.capabilities||!canLearn?'Puedes cambiar los límites de temperatura sin volver a grabar las señales.':
         'Para cambiar solo la temperatura, pulsa «Guardar límites». Para grabar las señales, pulsa «Empezar».')+'</p>'+warning+'</div>',settingButtons,()=>{
         const life=signal();
         function refresh(){

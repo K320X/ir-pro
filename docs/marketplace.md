@@ -1,6 +1,6 @@
 # IR Pro release and catalog checklist
 
-IR Pro is a community integration for existing Home Assistant Broadlink remotes. Its domain is `ir_pro`. One configuration entry manages all transmitters. The [English](../README.md) and [Spanish](README.es.md) guides cover installation, permissions, learning, duplication and recovery.
+IR Pro is a community integration for Home Assistant infrared adapters and existing Broadlink remotes. Its domain is `ir_pro`. One configuration entry manages all transmitters. The [English](../README.md) and [Spanish](README.es.md) guides cover installation, permissions, learning, duplication and recovery.
 
 ## Prepare locally
 
@@ -11,18 +11,22 @@ IR Pro is a community integration for existing Home Assistant Broadlink remotes.
 5. Check the README in both contexts. On GitHub, lead with search and provide a custom repository fallback. In Marketplace, the [exclusion markers](https://contributors.home-assistant.io/marketplace/reference/repository-structure/) hide the redundant install steps on supported versions. Keep prerequisites and initial setup visible. The older My Home Assistant repository link also works with HACS.
 6. In an isolated Home Assistant environment, test both a fresh setup and an upgrade from the preceding stable release. Use the minimum supported version and current stable Core. Check startup logs, registry IDs, device links, configuration entry reload and uninstall. Verify English, Spanish and fallback text. Use synthetic data for repeatable checks.
 
+With Core and its infrared dependency installed, run `python -m scripts.check_infrared` from the repository root. The script creates an isolated temporary configuration and virtual IR endpoints. It exercises Core's registry lookup, receiver callback, IR Pro storage, reload and a single explicit transmission. It does not start the Home Assistant server. Test a physical appliance separately.
+
 ### Integration checks
 
 | Scenario | Expected result |
 | --- | --- |
 | Load, edit, duplicate or reload | No unsolicited IR. Existing remote IDs, learned references and user-renamed entities stay intact. A new copy gets distinct IDs. |
 | Access from a regular account | IR Pro management requests and subscriptions are denied. Native button and switch permissions stay under Home Assistant control. |
+| Native IR transmitter and receiver | Select a local or separate receiver, cancel, retry and reload. An unknown timestamp before the first frame is valid. Receiving a frame must not refresh the remote. |
+| Mixed installations | List a Broadlink with both entities once. Copy in both directions. Verify old IDs, independent keys, complete presets, send-only operation and rejection of incompatible signals. |
 | Broadlink code store is absent, malformed or newer than expected | Read only in the executor. Never rewrite another integration's files. Skip unrecognized codes and reject incomplete cross-transmitter copies. |
 | Multiple AC profiles | The preview, generated buttons and registry agree. The stress test covers four synthetic remotes with 3,801 combinations each. Large registrations yield to Home Assistant between groups. |
 | Source or room sensor becomes unavailable | Unavailable temperature or humidity readings disappear. A disconnected remote keeps its entities and reports them unavailable. |
 | Learn, cancel, retry and test | Cancellation frees the listener. Only an explicit test or command sends IR. Confirm actual appliance behavior separately on authorized hardware. |
 
-The manual learning and sending paths use Broadlink's [remote actions](https://www.home-assistant.io/integrations/broadlink/#remote). Protocol recognition and cross-transmitter copies also depend on the internal shape of Broadlink's version 1 code store. Recheck that assumption against supported Core versions. Keep raw recordings and storage files out of issues and release artifacts. IR Pro saves its own detached snapshots through Home Assistant Store, using the existing storage key and version.
+Native adapters use the [Home Assistant infrared API](https://contributors.home-assistant.io/core/entities/infrared/) for subscription and transmission. Broadlink remotes keep their [remote actions](https://www.home-assistant.io/integrations/broadlink/#remote). Reading a Broadlink recording for protocol recognition, a separate receiver or a cross-transmitter copy also depends on the internal shape of Broadlink's version 1 code store. Recheck that assumption against supported Core versions. Keep raw recordings and storage files out of issues and release artifacts. IR Pro saves its own detached snapshots through Home Assistant Store, using the existing storage key and version.
 
 ## When publication is authorized
 
@@ -38,7 +42,7 @@ These steps have external effects. Local checks do not submit a repository or pr
 
 **Suggested title** — Add K320X/ir-pro
 
-IR Pro lets Home Assistant users build visual infrared remotes from existing Broadlink transmitters. It supports individual commands and complete air conditioner states. Guided setup checks recorded signals against supported profiles before generating automation buttons. Users can inspect the resulting entities and copy a remote to another transmitter.
+IR Pro lets Home Assistant users build visual infrared remotes from Home Assistant infrared adapters and Broadlink transmitters. It supports individual commands and complete air conditioner states. Guided setup checks recorded signals against supported profiles before generating automation buttons. Users can inspect the resulting entities and copy a remote to another transmitter.
 
 | Evidence required by the template | Fill in after publication |
 | --- | --- |

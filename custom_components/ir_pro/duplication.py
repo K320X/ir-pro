@@ -5,7 +5,7 @@ from copy import deepcopy
 from datetime import datetime
 from uuid import uuid4
 
-from . import guided, presets
+from . import guided, ir_signals, presets
 from .errors import IRProError
 from .studio import sync_studio
 from .validation import signal_is_learned
@@ -73,7 +73,7 @@ def _ir_command(code):
     return "b64:" + code
 
 
-async def attach_signals(hass, source, source_id, original, destination_id, target, records):
+async def attach_signals(hass, source, source_id, original, destination_id, target, records, *, native=False):
     """Bind fresh private records to the destination. No device I/O or Broadlink writes."""
     guide = original.get("studio", {}).get("guide")
     owners = {}
@@ -97,11 +97,22 @@ async def attach_signals(hass, source, source_id, original, destination_id, targ
     # Take a local snapshot when crossing emitters, also for copies of copies.
     commands = {}
     if source_id != destination_id and owners:
-        if (any(not records[ref]["command"].startswith("b64:") for ref in owners)
+        if (any(not records[ref]["command"].startswith(("b64:", ir_signals.RAW)) for ref in owners)
                 and (not source or source.platform != "broadlink" or not source.entity_id.startswith("remote."))):
             _invalid_copy()
         codes = await guided.async_codes(hass, source, [records[key] for key in owners])
-        commands = {key: _ir_command(code) for key, code in zip(owners, codes, strict=True)}
+        for key, code in zip(owners, codes, strict=True):
+            original_command = records[key]["command"]
+            # Keep full timing precision and carrier between native endpoints.
+            if native and original_command.startswith(ir_signals.RAW):
+                commands[key] = original_command
+            else:
+                commands[key] = _ir_command(code)
+            if native:
+                try:
+                    ir_signals.decode(commands[key])
+                except ValueError:
+                    _invalid_copy()
 
     refs = {ref: uuid4().hex for ref in owners}
     for ref, owner in owners.items():

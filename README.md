@@ -74,7 +74,7 @@ Open **Guided learning** under **Current state**. Select **Set up remote** to re
 
 **Partial learning** saves matching actions without guessing missing codes. Use **Learn state** for a power-on recording and **Learn adjustment** with the remote already on. Both can coexist at the same target. Repeat incompatible steps before saving or they will be skipped. Individual state entities always replay their own recordings.
 
-Detection reads the [Broadlink learned codes](https://www.home-assistant.io/integrations/broadlink/#learned-codes-storage-location) locally for the receiver and samples you selected. It never writes to the Broadlink file. If the file is unavailable, the profile uses native captures only. The protocol is documented by [ESPHome](https://github.com/esphome/esphome/blob/dev/esphome/components/climate_ir_lg/climate_ir_lg.cpp).
+Native receivers provide signal timings to IR Pro directly. For recordings made by Broadlink, detection reads the [Broadlink learned codes](https://www.home-assistant.io/integrations/broadlink/#learned-codes-storage-location) locally for the receiver and samples you selected. It never writes to the Broadlink file. If the file is unavailable, the profile uses native captures only. The protocol is documented by [ESPHome](https://github.com/esphome/esphome/blob/dev/esphome/components/climate_ir_lg/climate_ir_lg.cpp).
 
 ### Automate a complete setting
 
@@ -94,7 +94,7 @@ The default range in Heat, Cool and Auto is **16–30 °C**. Use **Set up remote
 
 1. Set the desired combination in IR Pro, for example **Heat · 24 °C · Fan 3**. Configure the same settings on the original remote.
 2. Select **Learn state**. The suggested state name is editable.
-3. For an on state, start with the original remote off, point it at the Broadlink and press **On** with the intended settings. For the off state, press **Off**. A temperature or fan key may omit the instruction to turn the appliance on.
+3. For an on state, start with the original remote off, point it at the selected receiver and press **On** with the intended settings. For the off state, press **Off**. A temperature or fan key may omit the instruction to turn the appliance on.
 4. Save when the signal arrives. Testing it is optional.
 5. New states appear at the top of the table next to their `button` entities. Copy an entity ID for an automation or script.
 
@@ -122,7 +122,7 @@ Choose the television icon to start with a compact three-column layout: dual-act
 
 ## Installation
 
-IR Pro requires **Home Assistant 2026.10 or later** and a supported Broadlink transmitter. First configure [Broadlink](https://www.home-assistant.io/integrations/broadlink/#remote) and check that its `remote` entity is available. You need administrator access to set up and edit remotes.
+IR Pro requires **Home Assistant 2026.10 or later** and administrator access for setup and editing. First set up a [Home Assistant infrared adapter](https://www.home-assistant.io/connectivity/infrared/) with an `infrared` emitter entity or an existing [Broadlink remote](https://www.home-assistant.io/integrations/broadlink/#remote). Check that the transmitter is available in Home Assistant.
 
 <!-- ha-marketplace:exclude-start -->
 
@@ -140,13 +140,21 @@ Open **Settings → Devices & services → Add integration → IR Pro**. Then op
 
 [![Set up IR Pro](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=ir_pro)
 
-IR Pro uses Home Assistant's local Broadlink actions. Setup requires no YAML, browser tokens or manufacturer account in IR Pro. A new transmitter may need the manufacturer's app to join your network.
+### Choose where to send and where to learn
+
+1. In **Add transmitter**, select the adapter in the room with the appliance. IR Pro keeps existing Broadlink remotes and their identifiers. You do not need to add them again.
+2. In **Learning receiver**, choose where you will point the original remote. IR Pro suggests a receiver on the same adapter when it can identify one. You can also use a different receiver, including a Broadlink in another room.
+3. Choose **Send only** to start without a receiver. Open **⋮ → Duplicate device** on an existing remote and select the new transmitter. To learn additional signals later, open the transmitter's **⋮ → Learning receiver**. Changing the receiver keeps existing recordings and automation entities.
+
+For example, use the Broadlink in the office to learn a button for a living room proxy. Point the original remote at the office Broadlink. When you press the saved button, the living room proxy sends the signal. Room temperature and humidity still come from the transmitter's device.
+
+IR Pro itself requires no YAML, browser token or manufacturer account. Some adapters need additional configuration in their own integration or firmware.
 
 ## Edit, learn and automate
 
 1. Add a recognized transmitter, then create a device with its name and icon.
 2. Open **Edit remote** to adjust the starting layout or add a function.
-3. For an ordinary learned action, select **Learn from original remote**, point the original remote at the Broadlink and press the required key.
+3. For an ordinary learned action, select **Learn from original remote**, point the original remote at the selected receiver and press the required key.
 4. Select **Save changes** after reception. **Test signal** is optional and transmits only when selected.
 5. Use the function or saved state's entity in Home Assistant automations and scripts.
 
@@ -160,10 +168,11 @@ Changes are stored in Home Assistant rather than browser storage. Transmitter se
 
 ## What to expect
 
-- **Broadlink support:** learning and sending currently use Broadlink `remote` entities. Other IR adapters are not supported yet.
+- **Adapter compatibility** depends on the entities exposed by Home Assistant. Look for an emitter and, for learning, a receiver. Compatible ESPHome, Shelly, SMLIGHT, ZHA and [MQTT](https://www.home-assistant.io/integrations/infrared.mqtt/) adapters can provide these entities. A generic `remote`, MQTT topic or Zigbee pairing alone is insufficient. A device model can support transmission only. Confirm that your firmware supplies complete frames, especially on AC remotes.
+- **Signals** use 38 kHz when the receiver reports no carrier. Native captures keep their original timings and reported carrier. Guided analysis and conversion to Broadlink require 38 kHz. A copy stops if any required signal is missing or cannot be converted. Test a copied key with the appliance before relying on an automation.
 - **Estimated appliance state:** ordinary IR communication provides no delivery confirmation. The display represents IR Pro's estimated settings, not a measurement of the appliance. Operating the original remote outside a learning session does not automatically synchronize IR Pro. This one-way limitation also applies to [IR climate control without a supported receiver](https://esphome.io/components/climate/climate_ir/).
 - Verified AC profiles expose supported combinations as button entities. Deactivating a profile or narrowing the limits makes the affected generated buttons unavailable. Their registry IDs are reserved for later reuse while the remote keeps its profile.
-- **Explicit transmissions:** loading, saving, duplicating and restarting do not send IR automatically. A capture can be saved immediately. IR Pro checks Broadlink's stored command with zero repetitions, without emitting IR; testing the appliance's response remains optional.
+- **Explicit transmissions:** loading, saving, duplicating and restarting do not send IR automatically. A capture can be saved immediately. During learning, IR Pro listens only for the selected receiver. It can activate a matching Zigbee2MQTT learn button. Broadlink captures are checked with zero repetitions. Testing the appliance's response is optional.
 - **Room sensors:** temperature and humidity are discovered on the transmitter's Home Assistant device, not from hard-coded entity names or arbitrary room sensors. Only available readings are shown.
 - Choose **⋮ → Duplicate device**, select a transmitter and name the new remote. The copy includes the layout, settings, recordings, independent actions and guided profile with all supported combinations. The destination transmitter and remote names determine the new entity IDs. Existing automations keep targeting the original. If a required recording is missing, IR Pro stops before creating a partial remote.
 - **Deletion:** deleting a function or remote removes its IR Pro metadata and entities. Review any automation using them. The physical Broadlink integration remains, and its previously learned codes are not purged. **Delete learned states** (or **Delete all states** for manual remotes) removes combined recordings and their entities. It keeps the layout, independent actions and guided profile. A supported combination may remain available as a generated button.
@@ -172,7 +181,7 @@ Changes are stored in Home Assistant rather than browser storage. Transmitter se
 
 ### Local data and troubleshooting
 
-Home Assistant stores the layout, signal references and calibrated profiles locally. Broadlink owns the original learned codes. To recognize a protocol or duplicate a remote across transmitters, IR Pro reads the required codes from Broadlink's local storage in a background thread. A copy on a different transmitter stores its own signal data. Protect backups and keep raw codes, storage files and access tokens out of support requests.
+Home Assistant stores the layout, signal references and calibrated profiles locally. IR Pro stores native recordings in its private Home Assistant storage. Broadlink owns its original learned codes. For analysis, learning through a separate Broadlink or cross-transmitter copies, IR Pro reads the required Broadlink codes locally in a background thread. A copy on a different transmitter stores its own signal data. Protect backups and keep raw codes, storage files and access tokens out of support requests.
 
 If Home Assistant changes Broadlink's storage format or a recording is missing, the guide may only offer manual captures. IR Pro stops a cross-transmitter copy if it cannot read every required signal. Check that the source remote is available and the original recordings still work. For a [bug report](https://github.com/K320X/ir-pro/issues), include your Home Assistant and IR Pro versions, transmitter model, steps and a redacted error message.
 

@@ -1,13 +1,13 @@
-import {openGuide,guideActive,guideStatus,limitTarget} from './ir-pro-guided.js?v=1.4.1';
-import {icon} from './ir-pro-icons.js?v=1.4.1';
-import {importModel,exportModel,reconcileCanonical,independentStateEffect,linkedActionEffect,actionStateField,controlledStateFields,recordStateFields,projectState,scopedStateKey,stateRecordMatches,findSavedState} from './ir-pro-model.js?v=1.4.1';
-import {mountIconPickers} from './ir-pro-pickers.js?v=1.4.1';
-import {createModalScrollLock} from './ir-pro-modal-scroll.js?v=1.4.1';
-import {createControlEditor,controlNeedsState} from './ir-pro-editing.js?v=1.4.1';
-import {createI18n} from './ir-pro-i18n.js?v=1.4.1';
+import {openGuide,guideActive,guideStatus,limitTarget} from './ir-pro-guided.js?v=1.5.0';
+import {icon} from './ir-pro-icons.js?v=1.5.0';
+import {importModel,exportModel,reconcileCanonical,independentStateEffect,linkedActionEffect,actionStateField,controlledStateFields,recordStateFields,projectState,scopedStateKey,stateRecordMatches,findSavedState} from './ir-pro-model.js?v=1.5.0';
+import {mountIconPickers} from './ir-pro-pickers.js?v=1.5.0';
+import {createModalScrollLock} from './ir-pro-modal-scroll.js?v=1.5.0';
+import {createControlEditor,controlNeedsState} from './ir-pro-editing.js?v=1.5.0';
+import {createI18n} from './ir-pro-i18n.js?v=1.5.0';
 export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n('es')) {
   const scope=root.getRootNode(),lifecycle=new AbortController();
-  let disposed=false,catalog=initial.catalog||[],revision=initial.revision||0,saveQueue=Promise.resolve(true),saveFailed=false,actionError='',signalBusy=false,independentSending=false,operation=0,pendingSaves=0,unsubscribe=null,lastAmbientSnapshot='',deferredEnvelope=null,scrollGeneration=0,inputGeneration=0,lastRenderedRoute='';
+  let disposed=false,catalog=initial.catalog||[],receivers=initial.receivers||[],revision=initial.revision||0,saveQueue=Promise.resolve(true),saveFailed=false,actionError='',signalBusy=false,independentSending=false,operation=0,pendingSaves=0,unsubscribe=null,lastAmbientSnapshot='',deferredEnvelope=null,scrollGeneration=0,inputGeneration=0,lastRenderedRoute='';
 
   'use strict';
   const app = scope.querySelector('#app');
@@ -280,7 +280,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
         for(const emitter of snapshot.emitters)for(const device of emitter.devices)for(const fn of device.functions){const existing=identities.get(fn.key);if(existing){if(!Object.hasOwn(entityRenames,fn.key))fn.entity=existing.entity;fn.type=existing.type;}}
         const result=await api.call('save',{model:snapshot,expected_revision:revision,...(Object.keys(entityRenames).length?{entity_renames:copy(entityRenames)}:{})});
         if(disposed)return false;
-        revision=result.revision;catalog=result.catalog||catalog;confirmedWire=copy(result.model);reconcileCanonical(model,result.model,snapshot);
+        revision=result.revision;catalog=result.catalog||catalog;if(result.receivers)receivers=result.receivers;confirmedWire=copy(result.model);reconcileCanonical(model,result.model,snapshot);
         if(result.notices?.length)toast(result.notices.join(' '));
         if(afterSave){try{const success=await afterSave();if(success)clearActionError();return success;}catch(error){if(!disposed)handleActionError(error);return false;}}
         return true;
@@ -310,7 +310,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
   function receiveEnvelope(envelope) {
     if(disposed||!envelope?.model)return;
     if(envelope.revision<revision){if(deferredEnvelope===envelope)deferredEnvelope=null;return;}
-    catalog=envelope.catalog||catalog;
+    catalog=envelope.catalog||catalog;if(envelope.receivers)receivers=envelope.receivers;
     refreshAmbientReadings();
     if(JSON.stringify(envelope.model)===JSON.stringify(confirmedWire)){
       if(!pendingSaves){revision=envelope.revision;deferredEnvelope=null;}
@@ -509,7 +509,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     if(list)mountStateList(d,list);
   }
   function renderHome() {
-    app.innerHTML=("<div class=\"page-head\"><div class=\"identity\"><div><h1>"+h("Emisores")+"</h1><p class=\"muted\">"+h("Tus mandos infrarrojos")+"</p></div></div><button class=\"btn primary\" data-add-emitter>")+glyph('plus')+(h("Añadir emisor")+"</button></div><div class=\"stack\">")+model.emitters.map(e=>'<section class="emitter-card"><div class="emitter-header"><div class="emitter-title">'+glyph('radio')+'<div><h2>'+esc(e.name)+'</h2><span class="muted small">'+esc(e.model)+'</span></div></div><div class="device-actions"><button class="btn text" data-add-device="'+esc(e.id)+'">'+glyph('plus')+(h("Añadir dispositivo")+"</button><button class=\"icon-btn\" data-emitter-menu=\"")+esc(e.id)+'"'+attr('aria-label','Opciones de {name}',{name:e.name})+'>'+glyph('more')+'</button></div></div><div class="device-list">'+(e.devices.length?e.devices.map(d=>'<div class="device-item"><button class="device-open" data-open="'+esc(d.id)+'"><span class="device-icon">'+glyph(d.icon)+'</span><span class="device-info"><strong>'+esc(d.name)+("</strong><span class=\"muted small\">"+h("Mando")+"</span></span></button><button class=\"icon-btn\" data-device-menu=\"")+esc(d.id)+'"'+attr('aria-label','Opciones de {name}',{name:d.name})+'>'+glyph('more')+'</button></div>').join(''):("<p class=\"muted\">"+h("Añade tu primer dispositivo.")+"</p>"))+'</div></section>').join('')+'</div>';
+    app.innerHTML=("<div class=\"page-head\"><div class=\"identity\"><div><h1>"+h("Emisores")+"</h1><p class=\"muted\">"+h("Tus mandos infrarrojos")+"</p></div></div><button class=\"btn primary\" data-add-emitter>")+glyph('plus')+(h("Añadir emisor")+"</button></div><div class=\"stack\">")+model.emitters.map(e=>'<section class="emitter-card"><div class="emitter-header"><div class="emitter-title">'+glyph('radio')+'<div><h2>'+esc(e.name)+'</h2><span class="muted small">'+esc(e.model)+(e.receiverId===''?' · '+h('Solo emitir'):'')+'</span></div></div><div class="device-actions"><button class="btn text" data-add-device="'+esc(e.id)+'">'+glyph('plus')+(h("Añadir dispositivo")+"</button><button class=\"icon-btn\" data-emitter-menu=\"")+esc(e.id)+'"'+attr('aria-label','Opciones de {name}',{name:e.name})+'>'+glyph('more')+'</button></div></div><div class="device-list">'+(e.devices.length?e.devices.map(d=>'<div class="device-item"><button class="device-open" data-open="'+esc(d.id)+'"><span class="device-icon">'+glyph(d.icon)+'</span><span class="device-info"><strong>'+esc(d.name)+("</strong><span class=\"muted small\">"+h("Mando")+"</span></span></button><button class=\"icon-btn\" data-device-menu=\"")+esc(d.id)+'"'+attr('aria-label','Opciones de {name}',{name:d.name})+'>'+glyph('more')+'</button></div>').join(''):("<p class=\"muted\">"+h("Añade tu primer dispositivo.")+"</p>"))+'</div></section>').join('')+'</div>';
   }
   function render() {
     if(view!=='home'&&!selected())view='home';
@@ -649,6 +649,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     return entity;
   }
   async function captureSignal(d,key,signal,modalSignal,setupSource) {
+    if(!setupSource&&emitterFor(d.id)?.receiverId==='')throw new Error('Selecciona un receptor en el menú del emisor para aprender señales.');
     const token=++operation,capture_id=uid();
     signalBusy=true;
     let cancelPending;
@@ -681,6 +682,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     }
   }
   function learnState(d,id,intent="on") {
+    if(emitterFor(d.id)?.receiverId===''){toast('Selecciona un receptor en el menú del emisor para aprender señales.');return;}
     if(!isAdmin||saveFailed){toast('No se puede iniciar el aprendizaje. Recarga el panel con permisos de administrador.');return;}
     if(signalBusy){toast('Hay un aprendizaje en curso. Espera a que termine.');return;}
     const existing=id?(d.savedStates||[]).find(record=>record.id===id):intent==='adjust'?findSavedState(d,d.state,controlledStateFields(d),intent):savedStateFor(d);
@@ -711,7 +713,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
       field('Nombre del estado','<input id="state-record-name" maxlength="120" value="'+esc(initialName)+'">')+
       '<div class="state-entity"><span>'+h(existing?'Entidad':'Entidad que se guardará')+'</span><code id="state-record-entity">'+esc(existing?.entity||proposedStateEntity(d,initialName,recordId))+'</code></div>'+
       '<ol class="guide-actions"><li><strong>'+h('Apunta hacia otro lado')+'</strong><p>'+prepare+'</p></li>'+
-      '<li><strong>'+h('Apunta a {receiver}',{receiver:emitterFor(d.id)?.name||{i18n:'tu receptor IR'}})+'</strong><p>'+press+'</p></li></ol>'+
+      '<li><strong>'+h('Apunta a {receiver}',{receiver:receiverName(emitterFor(d.id))||{i18n:'tu receptor IR'}})+'</strong><p>'+press+'</p></li></ol>'+
       '<div class="state-learn-status listening" id="state-learn-status" role="status" aria-live="polite"><span class="state-learn-symbol">'+glyph('radio')+'</span><strong>'+h('Preparado para recibir la señal')+'</strong><span>'+h('El estado se guardará al recibirla y pulsar «{action}».',{action:{i18n:existing?'Guardar señal':'Guardar estado'}})+'</span></div>'+
       ("<button type=\"button\" class=\"btn\" id=\"retry-state-capture\" hidden>"+h("Volver a escuchar")+"</button><button type=\"button\" class=\"btn\" id=\"test-state-capture\" hidden>"+h("Probar señal")+"</button><p id=\"form-error\" class=\"warning\" role=\"alert\" hidden></p>"),
       [{label:'Cancelar'},{label:existing?'Guardar señal':'Guardar estado',className:'primary',run:async()=>{
@@ -772,7 +774,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
           const result=await queueRequest(()=>api.call('delete_saved_states',{device_id:d.id,expected_revision:revision}));
           if(disposed)return;
           if(!result?.model||!Number.isInteger(result.revision))throw new Error('No se ha podido confirmar la eliminación. Recarga el panel para comprobar los estados.');
-          revision=result.revision;catalog=result.catalog||catalog;confirmedWire=copy(result.model);
+          revision=result.revision;catalog=result.catalog||catalog;if(result.receivers)receivers=result.receivers;confirmedWire=copy(result.model);
           model=importModel(result.model,model.selected);model.emitters.forEach(emitter=>emitter.devices.forEach(validateDevice));
           viewedSavedStateId=null;closeModal();render();toast('Estados y entidades eliminados.');
         }catch(error){if(!disposed)formError(error,'No se han podido eliminar los estados.');}
@@ -810,7 +812,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
       !fans.some(option=>option.value===state.fan)||!swingStates.some(option=>option.value===state.swing))throw new Error('No se ha podido confirmar el estado del mando. Recarga el panel antes de continuar.');
     const canonical=importModel(result.model,model.selected);
     if(!canonical.emitters.every(item=>item.devices.every(validateDevice)))throw new Error('No se ha podido confirmar la configuración del mando. Recarga el panel antes de continuar.');
-    confirmedWire=copy(result.model);revision=result.revision;catalog=result.catalog||catalog;model=canonical;
+    confirmedWire=copy(result.model);revision=result.revision;catalog=result.catalog||catalog;if(result.receivers)receivers=result.receivers;model=canonical;
     d.state=copy(state);
   }
   async function commitState(d,message,transmit,action="adjust") {
@@ -975,11 +977,12 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     });
   }
   function startSetup(emitter,d) {
+    if(emitter.receiverId===''){formError('Selecciona un receptor en el menú del emisor para aprender señales.');return;}
     const expected_revision=revision,sourceId=emitter.sourceId;
     const request=(operation,data={})=>queueRequest(()=>api.call('setup',{
       operation,device_id:d.id,expected_revision,...(operation==='plan'?{name:d.name,icon:d.icon,emitter_id:emitter.id}:{}),...data
     }));
-    openGuide({creation:true,receiver:emitter.name,reconcile:receiveEnvelope,d,locale,modes,fans,showModal,modalBody,modalFoot,h,field,checkField,selectOptions,glyph,bindText,
+    openGuide({creation:true,receiver:receiverName(emitter),reconcile:receiveEnvelope,d,locale,modes,fans,showModal,modalBody,modalFoot,h,field,checkField,selectOptions,glyph,bindText,
       signal:()=>modalAbort.signal,capture:signal=>captureSignal(d,uid(),'press',signal,sourceId),request,
       finish:result=>{
         if(disposed)return;
@@ -1018,7 +1021,11 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
   function newDevice(emitterId) {
     const e=model.emitters.find(v=>v.id===emitterId);if(!e)return;
     const hint=()=>{const value=$('#new-device-icon').value;
-      modalFoot.lastElementChild.hidden=!['air-vent','wind'].includes(value);
+      modalFoot.lastElementChild.hidden=e.receiverId===''||!['air-vent','wind'].includes(value);
+      if(e.receiverId===''){
+        bindText($('#template-description'),'Puedes duplicar aquí un mando de otro emisor. Para aprender señales nuevas, elige un receptor en el menú del emisor.');
+        return;
+      }
       bindText($('#template-description'),['air-vent','wind'].includes(value)?'«Crear mando» abre una plantilla editable. Incluye pantalla y botones. «Aprender mando» te guía paso a paso con tu mando original.':value==='tv'?'Incluye encendido y apagado, volumen, canales, fuente y teclado numérico. Podrás editar todos los controles.':'Incluye controles editables para aprender las señales de tu mando.');};
     showModal('Añadir dispositivo',field('Nombre del dispositivo',("<input id=\"new-device-name\" maxlength=\"70\""+attr("placeholder","Por ejemplo, Televisor salón")+">"))+field('Icono','<select id="new-device-icon">'+selectOptions(deviceIcons,'air-vent')+'</select>')+'<p id="template-description" class="small muted"></p><p class="small muted">'+esc(e.name)+'</p><p id="form-error" class="warning" hidden></p>',[{label:'Cancelar'},{label:'Crear mando',className:'primary',run:()=>{
       const name=$('#new-device-name').value.trim();if(!name){formError('Escribe un nombre para el dispositivo.');return;}
@@ -1048,7 +1055,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
         const result=await queueRequest(()=>api.call('duplicate',{device_id:d.id,emitter_id:destination.id,name,expected_revision:revision}));
         if(disposed)return;
         if(dialog.aborted){receiveEnvelope(result);return;}
-        revision=result.revision;catalog=result.catalog||catalog;confirmedWire=copy(result.model);
+        revision=result.revision;catalog=result.catalog||catalog;if(result.receivers)receivers=result.receivers;confirmedWire=copy(result.model);
         const previousIds=new Set(model.emitters.flatMap(e=>e.devices.map(remote=>remote.id)));
         model=importModel(result.model,model.selected);
         model.emitters.forEach(emitter=>emitter.devices.forEach(validateDevice));
@@ -1063,17 +1070,87 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     const d=model.emitters.flatMap(e=>e.devices).find(v=>v.id===id);if(!d)return;
     showModal({userText:d.name},'<div class="modal-options"><button class="option" data-menu-action="edit">'+glyph('settings')+(h("Editar mando")+"</button><button class=\"option\" data-menu-action=\"rename\">")+glyph('pencil')+(h("Cambiar nombre e icono")+"</button><button class=\"option\" data-menu-action=\"duplicate\">")+glyph('copy')+(h("Duplicar dispositivo")+"</button><button class=\"option\" data-menu-action=\"delete\">")+glyph('trash')+(h("Eliminar dispositivo")+"</button></div>"),[{label:'Cerrar'}],()=>{$$('[data-menu-action]',modalBody).forEach(b=>b.addEventListener('click',()=>{closeModal();if(b.dataset.menuAction==='edit'){model.selected=d.id;view='remote';editing=true;persist();render();}else if(b.dataset.menuAction==='rename')renameDevice(d);else if(b.dataset.menuAction==='duplicate')duplicateDevice(d);else confirmDelete('Eliminar dispositivo',{source:'Se eliminarán «{name}» y sus elementos de IR Pro.',params:{name:d.name}},()=>{const e=emitterFor(d.id);e.devices=e.devices.filter(v=>v.id!==d.id);if(model.selected===d.id){model.selected=e.devices[0]?.id || '';view='home';editing=false;}});},{signal:modalAbort.signal}));});
   }
+  function receiverName(emitter) {
+    if(!emitter?.receiverId||emitter.receiverId===emitter.sourceId)return emitter?.name;
+    return receivers.find(item=>item.id===emitter.receiverId)?.name||t('tu receptor IR');
+  }
+  function editReceiver(source,emitter) {
+    const creating=!emitter;
+    const selected=emitter?.receiverId??source.receiverId??'';
+    const choices=receivers.map(item=>'<option value="'+esc(item.id)+'"'+(selected===item.id?' selected':'')+(item.available?'':' disabled')+'>'+esc(item.name)+' · '+esc(item.entity_id)+(item.available?'':' · '+esc(t('No disponible')))+'</option>');
+    if(selected&&!receivers.some(item=>item.id===selected))choices.unshift('<option value="'+esc(selected)+'" selected disabled>'+esc(t('Receptor no disponible'))+'</option>');
+    const body=(creating?field('Nombre del emisor','<input id="emitter-name" maxlength="70" value="'+esc(source.name.slice(0,70))+'">'):'')+
+      '<p class="muted small ir-endpoint">'+esc(source.model)+' · '+esc(source.entity_id)+'</p>'+
+      field('Receptor para aprender','<select id="ir-receiver"><option value=""'+(!selected?' selected':'')+' data-ir-text="'+binding('Solo emitir')+'">'+esc(t('Solo emitir'))+'</option>'+choices.join('')+'</select>')+
+      '<p class="muted small" id="receiver-hint"></p><p id="form-error" class="warning" hidden></p>';
+    showModal(creating?'Personalizar emisor':'Receptor para aprender',body,[{label:'Cancelar'},{label:creating?'Añadir emisor':'Guardar',className:'primary',run:async()=>{
+      const receiverId=$('#ir-receiver').value;
+      if(receiverId&&!receivers.some(item=>item.id===receiverId&&item.available)){formError('Selecciona un receptor disponible o elige «Solo emitir».');return;}
+      const previous=emitter?.receiverId;
+      const target=emitter||{id:uid(),sourceId:source.id,model:source.model,devices:[]};
+      if(creating){
+        const name=$('#emitter-name').value.trim();if(!name){formError('Escribe un nombre.');return;}
+        target.name=name;model.emitters.push(target);
+      }
+      target.receiverId=receiverId;
+      const life=modalAbort.signal;
+      if(await persist(null,{},true)){
+        if(!life.aborted)closeModal();
+        render();
+      }else if(creating)model.emitters=model.emitters.filter(item=>item!==target);
+      else if(previous===undefined)delete target.receiverId;
+      else target.receiverId=previous;
+    }}],()=>{
+      const select=$('#ir-receiver');
+      const explain=()=>bindText($('#receiver-hint'),select.value?
+        'Para aprender, apunta al receptor elegido. Las señales se enviarán desde este emisor.':
+        'Puedes duplicar aquí un mando de otro emisor. Para aprender señales nuevas, elige un receptor en el menú del emisor.');
+      explain();select.addEventListener('change',explain,{signal:modalAbort.signal});
+    });
+  }
   function emitterMenu(id) {
     const e=model.emitters.find(v=>v.id===id);if(!e)return;
-    showModal({userText:e.name},'<div class="modal-options"><button class="option" data-emitter-action="rename">'+glyph('pencil')+(h("Cambiar nombre")+"</button><button class=\"option\" data-emitter-action=\"delete\">")+glyph('trash')+(h("Eliminar emisor")+"</button></div>"),[{label:'Cerrar'}],()=>{$$('[data-emitter-action]',modalBody).forEach(b=>b.addEventListener('click',()=>{closeModal();if(b.dataset.emitterAction==='rename')showModal('Cambiar nombre del emisor',field('Nombre del emisor','<input id="emitter-name" maxlength="70" value="'+esc(e.name)+'">')+'<p id="form-error" class="warning" hidden></p>',[{label:'Cancelar'},{label:'Guardar',className:'primary',run:()=>{const value=$('#emitter-name').value.trim();if(!value){formError('Escribe un nombre.');return;}e.name=value;persist();closeModal();render();}}]);else confirmDelete('Eliminar emisor',{source:'Se eliminarán «{name}» y todos sus mandos de IR Pro.',params:{name:e.name}},()=>{model.emitters=model.emitters.filter(v=>v.id!==e.id);view='home';editing=false;});},{signal:modalAbort.signal}));});
+    const options=[['rename','pencil','Cambiar nombre'],['receiver','radio','Receptor para aprender'],['delete','trash','Eliminar emisor']];
+    showModal({userText:e.name},'<div class="modal-options">'+options.map(([action,icon,label])=>
+      '<button class="option" data-emitter-action="'+action+'">'+glyph(icon)+h(label)+'</button>').join('')+'</div>',[{label:'Cerrar'}],()=>{
+      $$('[data-emitter-action]',modalBody).forEach(b=>b.addEventListener('click',()=>{
+        closeModal();
+        if(b.dataset.emitterAction==='receiver'){
+          const source=catalog.find(item=>item.id===e.sourceId);
+          if(!source){toast('Emisor no disponible');return;}
+          editReceiver(source,e);
+        }else if(b.dataset.emitterAction==='rename'){
+          showModal('Cambiar nombre del emisor',field('Nombre del emisor','<input id="emitter-name" maxlength="70" value="'+esc(e.name)+'">')+'<p id="form-error" class="warning" hidden></p>',[{label:'Cancelar'},{label:'Guardar',className:'primary',run:()=>{
+            const value=$('#emitter-name').value.trim();if(!value){formError('Escribe un nombre.');return;}e.name=value;persist();closeModal();render();
+          }}]);
+        }else confirmDelete('Eliminar emisor',{source:'Se eliminarán «{name}» y todos sus mandos de IR Pro.',params:{name:e.name}},()=>{model.emitters=model.emitters.filter(v=>v.id!==e.id);view='home';editing=false;});
+      },{signal:modalAbort.signal}));
+    });
   }
   function addEmitter() {
     const sources=catalog.filter(source=>!model.emitters.some(emitter=>emitter.sourceId===source.id));
-    let chosen=sources.find(source=>source.available&&source.canLearn)?.id||'';
-    showModal('Añadir emisor','<div class="stack">'+(sources.length?sources.map(source=>'<button type="button" class="choice'+(source.id===chosen?' selected':'')+'" data-source="'+esc(source.id)+'"'+(!source.available||!source.canLearn?' disabled':'')+'>'+glyph('radio')+'<strong>'+esc(source.name)+'</strong><span>'+esc(source.model||'Broadlink')+'</span><small>'+esc(source.entity_id)+(source.available?'':' · '+h('No disponible'))+'</small></button>').join(''):("<p class=\"muted\">"+h("No hay emisores disponibles para añadir. Configura un receptor compatible en la integración Broadlink de Home Assistant.")+"</p>"))+'</div>',[{label:'Cancelar'},{label:'Siguiente',className:'primary',run:()=>{
-      const source=sources.find(item=>item.id===chosen);if(!source){toast('Selecciona un emisor disponible.');return;}
-      showModal('Personalizar emisor',field('Nombre del emisor','<input id="emitter-name" maxlength="70" value="'+esc(source.name)+'">')+'<p class="muted small">'+esc(source.model||'Broadlink')+' · '+esc(source.entity_id)+'</p><p id="form-error" class="warning" hidden></p>',[{label:'Cancelar'},{label:'Añadir emisor',className:'primary',run:async()=>{const name=$('#emitter-name').value.trim();if(!name){formError('Escribe un nombre.');return;}model.emitters.push({id:uid(),sourceId:source.id,name,model:source.model||'Broadlink',devices:[]});if(await persist()){closeModal();render();}}}]);
-    }}],()=>{$$('[data-source]',modalBody).forEach(button=>button.addEventListener('click',()=>{chosen=button.dataset.source;$$('[data-source]',modalBody).forEach(item=>item.classList.toggle('selected',item===button));},{signal:modalAbort.signal}));modalFoot.lastElementChild.disabled=!chosen;});
+    let chosen=sources.find(source=>source.available)?.id||'';
+    const choices=sources.map(source=>{
+      const active=source.id===chosen;
+      const label=!source.available?'No disponible':source.canLearn?'Con receptor':'Solo emitir';
+      return '<button type="button" class="choice ir-endpoint'+(active?' selected':'')+'" aria-pressed="'+active+
+        '" data-source="'+esc(source.id)+'"'+(!source.available?' disabled':'')+'>'+glyph('radio')+
+        '<strong>'+esc(source.name)+'</strong><span>'+esc(source.model)+'</span><small>'+esc(source.entity_id)+' · '+h(label)+'</small></button>';
+    });
+    showModal('Añadir emisor','<div class="stack">'+(choices.length?choices.join(''):'<p class="muted">'+h('No hay emisores disponibles para añadir. Configura un emisor de infrarrojos o un mando Broadlink en Home Assistant.')+'</p>')+'</div>',[{label:'Cancelar'},{label:'Siguiente',className:'primary',run:()=>{
+      const source=sources.find(item=>item.id===chosen&&item.available);if(!source){toast('Selecciona un emisor disponible.');return;}
+      editReceiver(source);
+    }}],()=>{
+      const buttons=$$('[data-source]',modalBody);
+      buttons.forEach(button=>button.addEventListener('click',()=>{
+        chosen=button.dataset.source;
+        for(const item of buttons){
+          item.classList.toggle('selected',item===button);
+          item.setAttribute('aria-pressed',String(item===button));
+        }
+      },{signal:modalAbort.signal}));
+      modalFoot.lastElementChild.disabled=!chosen;
+    });
   }
   function screenSizeControls(r) {
     return '<div class="display-dimensions">'+[['width','Anchura',3,6,2],['height','Altura',2,4,1]].map(([key,label,min,max,offset])=>{
@@ -1241,10 +1318,12 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
       $$('[data-learn-function]',target).forEach(control=>control.addEventListener('click',async()=>{
         if(signalBusy)return;
         const node=functions.find(item=>item.id===control.dataset.learnFunction),signal=control.dataset.signal;if(!node)return;
+        const emitter=emitterFor(d.id);
+        if(emitter?.receiverId===''){formError('Selecciona un receptor en el menú del emisor para aprender señales.');return;}
         const modalSignal=modalAbort.signal,save=modalFoot.lastElementChild;
         save.disabled=true;control.disabled=true;
         const status=control.closest('.function-signal-row').querySelector('.function-signal-status');
-        status.className='function-signal-status state-learn-status listening';status.removeAttribute('data-ir-error');status.innerHTML='<span class="state-learn-symbol">'+glyph('radio')+'</span><strong>'+h('Escuchando el mando original')+'</strong><span>'+(draft.type==='by_mode'?h(signal==='off'?'Activa «{name}» apuntando hacia otro lado. Después apunta al receptor y pulsa la tecla para desactivarlo.':signal==='on'?'Deja «{name}» desactivado. Apunta al receptor y pulsa la tecla para activarlo.':'Selecciona el modo de «{name}» apuntando hacia otro lado. Luego apunta al receptor y pulsa la tecla una vez.',{name:node.name}):h('Apunta al receptor y pulsa la tecla de «{name}».',{name:node.name}))+'</span>';
+        status.className='function-signal-status state-learn-status listening';status.removeAttribute('data-ir-error');status.innerHTML='<span class="state-learn-symbol">'+glyph('radio')+'</span><strong>'+h('Escuchando el mando original')+'</strong><span>'+h('Apunta a {receiver}',{receiver:receiverName(emitter)||{i18n:'tu receptor IR'}})+'</span><span>'+(draft.type==='by_mode'?h(signal==='off'?'Activa «{name}» apuntando hacia otro lado. Después apunta al receptor y pulsa la tecla para desactivarlo.':signal==='on'?'Deja «{name}» desactivado. Apunta al receptor y pulsa la tecla para activarlo.':'Selecciona el modo de «{name}» apuntando hacia otro lado. Luego apunta al receptor y pulsa la tecla una vez.',{name:node.name}):h('Apunta al receptor y pulsa la tecla de «{name}».',{name:node.name}))+'</span>';
         try{
           const result=await captureSignal(d,node.id,signal,modalSignal);
           if(disposed||modalSignal.aborted)return;
@@ -1460,8 +1539,9 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     const d=selected();if(!d)return;
     if(target.hasAttribute('data-guided')||target.hasAttribute('data-configure-remote')){
       if(signalBusy||pendingSaves){toast('Espera a que termine la operación en curso.');return;}
+      if(target.hasAttribute('data-guided')&&emitterFor(d.id).receiverId===''){toast('Selecciona un receptor en el menú del emisor para aprender señales.');return;}
       const sourceId=emitterFor(d.id).sourceId,expected_revision=revision;
-      openGuide({settings:target.hasAttribute('data-configure-remote'),receiver:emitterFor(d.id).name,d,locale,modes,fans,showModal,modalBody,modalFoot,h,field,checkField,selectOptions,glyph,bindText,
+      openGuide({settings:target.hasAttribute('data-configure-remote'),sendOnly:emitterFor(d.id).receiverId==='',receiver:receiverName(emitterFor(d.id)),d,locale,modes,fans,showModal,modalBody,modalFoot,h,field,checkField,selectOptions,glyph,bindText,
         signal:()=>modalAbort.signal,capture:signal=>captureSignal(d,uid(),'press',signal),
         request:(operation,data)=>queueRequest(()=>api.call('guided',{operation,device_id:d.id,expected_revision,...data})),
         finish:result=>{if(disposed)return;adoptCommandEnvelope(result,d,sourceId);closeModal();render();}});

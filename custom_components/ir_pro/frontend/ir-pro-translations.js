@@ -1,6 +1,16 @@
 // Source-language keys are deliberately independent of saved remote names.
 // Only UI labels reference this catalogue; IR values and entity IDs stay stable.
 const english = {
+  'Con receptor':'With receiver',
+  'Solo emitir':'Send only',
+  'Emisor no disponible':'Transmitter unavailable',
+  'Receptor para aprender':'Learning receiver',
+  'Receptor no disponible':'Receiver unavailable',
+  'Selecciona un receptor disponible o elige «Solo emitir».':'Select an available receiver or choose “Send only”.',
+  'Para aprender, apunta al receptor elegido. Las señales se enviarán desde este emisor.':'To learn, point at the selected receiver. Signals will be sent from this transmitter.',
+  'Puedes duplicar aquí un mando de otro emisor. Para aprender señales nuevas, elige un receptor en el menú del emisor.':'You can copy a remote here from another transmitter. To learn new signals, choose a receiver in the transmitter menu.',
+  'Selecciona un receptor en el menú del emisor para aprender señales.':'Select a receiver in the transmitter menu to learn signals.',
+  'No hay emisores disponibles para añadir. Configura un emisor de infrarrojos o un mando Broadlink en Home Assistant.':'No transmitters are available to add. Set up an infrared transmitter or a Broadlink remote in Home Assistant.',
   'Grados por pulsación':'Degrees per press',
   'Velocidades del ventilador sin contar Auto':'Fan speeds excluding Auto',
   'También tiene velocidad automática':'Also has automatic fan speed',
@@ -375,7 +385,6 @@ const english = {
   'Más':'Plus',
   'Necesitas permisos de administrador para editar IR Pro.':'You need administrator permissions to edit IR Pro.',
   'No disponible':'Unavailable',
-  'No hay emisores disponibles para añadir. Configura un receptor compatible en la integración Broadlink de Home Assistant.':'No transmitters are available to add. Configure a compatible receiver in the Home Assistant Broadlink integration.',
   'No se ha confirmado la recepción de la señal.':'Signal reception has not been confirmed.',
   'No se ha confirmado la recepción. Vuelve a intentarlo.':'Reception has not been confirmed. Try again.',
   'No se ha podido completar la operación.':'Could not complete the operation.',

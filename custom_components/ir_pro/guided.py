@@ -6,7 +6,7 @@ import re
 from uuid import uuid4
 
 from .errors import IRProError
-from . import ac_extended, ac_profiles, ac_protocols, protocol_lg as lg
+from . import ac_extended, ac_profiles, ac_protocols, ir_signals, protocol_lg as lg
 
 CLIMATE = ["power", "mode", "temperature", "fan"]
 
@@ -135,7 +135,12 @@ def read_codes(path, records):
     codes = []
     for record in records:
         command = record["command"]
-        if command.startswith("b64:"):
+        if command.startswith(ir_signals.RAW):
+            try:
+                codes.append(ir_signals.packet(command))
+            except ValueError:
+                codes.append(None)  # Keep the original key, never infer an unsupported carrier.
+        elif command.startswith("b64:"):
             codes.append(command[4:])
         else:
             group = data.get(record["device"]) if isinstance(data, dict) else None
@@ -149,7 +154,8 @@ async def async_codes(hass, source, records):
     """Never use a client-supplied path or read a file on the event loop."""
     identifier = getattr(source, "unique_id", "")
     if (not isinstance(identifier, str) or not re.fullmatch(r"[a-fA-F0-9]{12}", identifier)
-            or all(r["command"].startswith("b64:") for r in records)):
+            or getattr(source, "entity_id", "").startswith("infrared.")
+            or all(r["command"].startswith(("b64:", ir_signals.RAW)) for r in records)):
         return read_codes(None, records)
     path = hass.config.path(".storage", f"broadlink_remote_{identifier}_codes")
     return await hass.async_add_executor_job(read_codes, path, records)

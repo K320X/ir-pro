@@ -140,6 +140,10 @@ def validate_model(
                    "name": _text(raw_emitter.get("name"), "El nombre del emisor"),
                    "model": _text(raw_emitter.get("model", "Broadlink"), "El modelo", 150),
                    "devices": []}
+        # Omitted by pre-1.5 panels. An empty string explicitly means send only.
+        if "receiverId" in raw_emitter or (old_emitter and "receiverId" in old_emitter):
+            receiver = raw_emitter.get("receiverId", (old_emitter or {}).get("receiverId"))
+            emitter["receiverId"] = "" if receiver == "" else _id(receiver)
         for raw_device in _items(raw_emitter.get("devices"), 100):
             if not isinstance(raw_device, dict):
                 _fail("Hay un dispositivo no válido.")

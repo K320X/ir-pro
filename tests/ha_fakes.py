@@ -181,6 +181,10 @@ class FakeHass:
         self.states = FakeStates()
         self.bus = FakeBus()
         self.dispatched = []
+        self.ir_emitters = []
+        self.ir_receivers = []
+        self.ir_listeners = {}
+        self.ir_sent = []
 
 
 def fake_ha_modules():
@@ -188,6 +192,7 @@ def fake_ha_modules():
     modules = {}
     names = [
         "homeassistant", "homeassistant.components", "homeassistant.components.remote",
+        "homeassistant.components.infrared",
         "homeassistant.core", "homeassistant.config_entries", "homeassistant.const",
         "homeassistant.exceptions", "homeassistant.helpers",
         "homeassistant.helpers.device_registry", "homeassistant.helpers.entity_registry",
@@ -207,6 +212,22 @@ def fake_ha_modules():
         LEARN_COMMAND = 1
         DELETE_COMMAND = 2
 
+    def subscribe(hass, key, listener):
+        assert key not in hass.ir_listeners
+        assert hass.er.async_get(key).entity_id in hass.ir_receivers
+        hass.ir_listeners[key] = listener
+        return lambda: hass.ir_listeners.pop(key)
+
+    async def send(hass, key, command):
+        assert hass.er.async_get(key).entity_id in hass.ir_emitters
+        hass.ir_sent.append((key, command))
+
+    ir = modules["homeassistant.components.infrared"]
+    ir.InfraredCommand = SimpleNamespace
+    ir.async_get_emitters = lambda hass: hass.ir_emitters
+    ir.async_get_receivers = lambda hass: hass.ir_receivers
+    ir.async_subscribe_receiver = subscribe
+    ir.async_send_command = send
     modules["homeassistant.components.remote"].RemoteEntityFeature = RemoteEntityFeature
     modules["homeassistant.core"].HomeAssistant = FakeHass
     modules["homeassistant.core"].callback = fake_callback

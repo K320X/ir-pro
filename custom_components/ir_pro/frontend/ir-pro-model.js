@@ -106,7 +106,7 @@ export function importModel(wire,selected='') {
   return model;
 }
 export function exportModel(model) {
-  return {version:2,emitters:model.emitters.map(emitter=>({id:emitter.id,sourceId:emitter.sourceId,name:emitter.name,model:emitter.model||'',devices:emitter.devices.map(device=>{
+  return {version:2,emitters:model.emitters.map(emitter=>({id:emitter.id,sourceId:emitter.sourceId,...(emitter.receiverId!==undefined?{receiverId:emitter.receiverId}:{}),name:emitter.name,model:emitter.model||'',devices:emitter.devices.map(device=>{
     const previous=new Map((device._functions||[]).map(fn=>[fn.key,fn]));
     const functions=[],seen=new Set();
     const add=(node,type,refs)=>{

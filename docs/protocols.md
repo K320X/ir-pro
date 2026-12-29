@@ -2,9 +2,15 @@
 
 Select **Add device**, choose either air conditioner icon, then select **Learn remote**. The regular template is available through **Create remote**. Existing LG2 remotes retain their own guided learning flow. The guide requires no manufacturer selection, cloud lookup or automatic migration of existing remotes.
 
+## Getting a complete signal
+
+The guide works from the waveform. Home Assistant can deliver it through its [infrared receiver](https://contributors.home-assistant.io/core/entities/infrared/) or through a Broadlink remote. A separate receiver is allowed. Some adapters need raw reception enabled. For example, Shelly's receiver entity depends on raw reception. On a Zigbee2MQTT device such as the [ZS06](https://www.zigbee2mqtt.io/devices/ZS06.html), each step can require a new learning window. IR Pro activates only a matching learning button on the selected receiver's device when discovery provides both entities.
+
+Native IR captures keep the reported carrier and the complete sequence of mark and space durations in microseconds. A missing carrier defaults to 38 kHz. The current guide uses 38 kHz and converts timings to the same units as the existing decoders. Native button playback retains the original timings. An adapter that divides a long frame at an internal pause can prevent recognition. Check the receiver's idle timeout and buffer size. IR Pro does not join unrelated frames or infer missing data.
+
 ## Profiles checked by the new guide
 
-IR Pro 1.4 checks 38 capture profiles, including LG2, submodels and single or repeated transmissions. Several brands share formats. A brand name alone does not establish compatibility. The original remote must supply matching Broadlink IR captures in Celsius. The additional profiles have software tests. Physical compatibility needs confirmation on each model.
+IR Pro checks 38 capture profiles, including LG2, submodels and single or repeated transmissions. Several brands share formats. A brand name alone does not establish compatibility. The original remote must supply matching IR captures in Celsius. The additional profiles have software tests. Physical compatibility needs confirmation on each model.
 
 | Family | Packet format | Temperature in °C | Manual fan steps | Swing |
 | --- | --- | --- | --- | --- |

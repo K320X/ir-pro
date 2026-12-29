@@ -89,7 +89,7 @@ export function controlEditorHarness(language='es'){
  const options=source.slice(source.indexOf('  const clamp ='),source.indexOf('  const button ='));
  const constructors=source.slice(source.indexOf('  const button ='),source.indexOf('  function validateDevice'));
  const constants=['entitySlug','entityDomain','selectOptions','actionSelectOptions','field','checkField'].map(constant).join('\n');
- vm.runInContext(options+'\n'+constructors+'\n'+constants+'\n'+['automationButtons','entityTaken','ensureModelEntities','getButton','buttonSymbol','findEmpty','closeModal','openNeutralDialog','showModal','confirmEntityChanges','formError','editButton','persist','queueRequest','captureSignal'].map(extract).join('\n'),scope);
+ vm.runInContext(options+'\n'+constructors+'\n'+constants+'\n'+['automationButtons','entityTaken','ensureModelEntities','getButton','buttonSymbol','findEmpty','closeModal','openNeutralDialog','showModal','confirmEntityChanges','formError','editButton','persist','queueRequest','receiverName','captureSignal'].map(extract).join('\n'),scope);
  vm.runInContext('globalThis.model={version:1,emitters:[{id:"editor-emitter",sourceId:"source",name:"IR salón",devices:[newRemote("Televisor","tv")]}]};ensureModelEntities();',scope);
  const initial=exportModel(scope.model);for(const fn of initial.emitters[0].devices[0].functions){fn.signal_refs=fn.type==='switch'?{on:'original-on',off:'original-off'}:{press:'original-'+fn.key};fn.signals=Object.fromEntries(Object.keys(fn.signal_refs).map(signal=>[signal,true]));}
  scope.model=importModel(initial);scope.confirmedWire=structuredClone(initial);

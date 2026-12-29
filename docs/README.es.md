@@ -81,7 +81,7 @@ En **Estado actual**, abre **Aprendizaje guiado**. Antes de iniciar la escucha p
 
 **Aprendizaje parcial** permite guardar las acciones capturadas sin adivinar las que faltan. Usa **Aprender estado** al encender y **Aprender ajuste** con el mando ya encendido. Pueden coexistir a la misma temperatura. Repite los pasos incompatibles antes de guardar o se omitirán. Las entidades de estados manuales siguen reproduciendo su grabación individual.
 
-La detección consulta en local los [códigos aprendidos por Broadlink](https://www.home-assistant.io/integrations/broadlink/#learned-codes-storage-location) del receptor y las muestras elegidas. IR Pro nunca escribe en el archivo de Broadlink. Si el archivo no está disponible, utiliza únicamente las capturas nativas. Puedes consultar el protocolo en [ESPHome](https://github.com/esphome/esphome/blob/dev/esphome/components/climate_ir_lg/climate_ir_lg.cpp).
+Los receptores nativos entregan la señal directamente a IR Pro. Para las grabaciones de Broadlink, la detección consulta en local los [códigos aprendidos por Broadlink](https://www.home-assistant.io/integrations/broadlink/#learned-codes-storage-location) del receptor y las muestras elegidas. IR Pro nunca escribe en el archivo de Broadlink. Si el archivo no está disponible, utiliza únicamente las capturas nativas. Puedes consultar el protocolo en [ESPHome](https://github.com/esphome/esphome/blob/dev/esphome/components/climate_ir_lg/climate_ir_lg.cpp).
 
 ### Automatizar una combinación
 
@@ -101,7 +101,7 @@ El intervalo inicial en Calor, Frío y Automático es de **16 a 30 °C**. En **C
 
 1. Prepara la combinación en IR Pro, por ejemplo **Calor · 24 °C · Ventilador 3**, y configura lo mismo en el mando original.
 2. Pulsa **Aprender estado**. El nombre sugerido se puede modificar.
-3. Para grabar un estado de encendido, empieza con el mando original apagado, apunta al Broadlink y pulsa **Encender** con los ajustes previstos. Para el estado apagado, pulsa **Apagar**. Una tecla de temperatura o ventilador puede no incluir la orden de encendido.
+3. Para grabar un estado de encendido, empieza con el mando original apagado, apunta al receptor elegido y pulsa **Encender** con los ajustes previstos. Para el estado apagado, pulsa **Apagar**. Una tecla de temperatura o ventilador puede no incluir la orden de encendido.
 4. Guarda cuando llegue la señal. Probarla es opcional.
 5. Los estados nuevos aparecen al principio de la tabla junto a su entidad de tipo `button`. Copia el identificador de la entidad para utilizarlo en automatizaciones o scripts.
 
@@ -129,7 +129,7 @@ Al elegir el icono de televisión se crea una disposición de tres columnas con 
 
 ## Instalación
 
-Necesitas **Home Assistant 2026.10 o posterior** y un emisor Broadlink compatible. Configura primero [Broadlink](https://www.home-assistant.io/integrations/broadlink/#remote) y comprueba que su entidad `remote` está disponible. Para crear y editar mandos necesitas permisos de administrador.
+Necesitas **Home Assistant 2026.10 o posterior** y permisos de administrador para crear y editar mandos. Configura primero un [adaptador de infrarrojos de Home Assistant](https://www.home-assistant.io/connectivity/infrared/) con una entidad emisora `infrared` o un [mando Broadlink](https://www.home-assistant.io/integrations/broadlink/#remote) con entidad `remote`. Comprueba que el emisor está disponible en Home Assistant.
 
 <!-- ha-marketplace:exclude-start -->
 
@@ -147,13 +147,21 @@ Entra en **Ajustes → Dispositivos y servicios → Añadir integración → IR 
 
 [![Configurar IR Pro](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=ir_pro)
 
-IR Pro utiliza las acciones locales de Broadlink en Home Assistant. No necesitas YAML, tokens del navegador ni una cuenta del fabricante en IR Pro. Para conectar un emisor nuevo a la red puede hacer falta la aplicación del fabricante.
+### Elegir dónde enviar y dónde aprender
+
+1. En **Añadir emisor**, elige el adaptador de la habitación donde está el aparato. Si ya tenías un Broadlink, sigue usando el mismo. Conserva sus mandos y entidades.
+2. En **Receptor para aprender**, elige a qué aparato vas a apuntar con el mando original. Si el emisor tiene un único receptor disponible, IR Pro lo propone. También puedes elegir otro receptor, incluso un Broadlink de otra habitación.
+3. Si no tienes receptor, elige **Solo emitir**. Abre **⋮ → Duplicar dispositivo** en un mando ya configurado y selecciona el nuevo emisor. Para aprender más señales después, entra en **⋮ → Receptor para aprender** del emisor. Puedes cambiarlo sin perder grabaciones ni entidades.
+
+Por ejemplo, puedes aprender una tecla con el Broadlink del despacho y enviarla desde un emisor del salón. Al grabar, apunta al Broadlink del despacho. Al pulsar la tecla guardada, la señal saldrá del salón. La temperatura y la humedad seguirán siendo las del dispositivo emisor.
+
+IR Pro no necesita YAML, tokens del navegador ni una cuenta del fabricante. Algunos adaptadores requieren ajustes en su integración o en su firmware.
 
 ## Editar, aprender y automatizar
 
 1. Añade un emisor reconocido y crea un dispositivo con nombre e icono.
 2. Entra en **Editar mando** para modificar el diseño inicial o añadir funciones.
-3. Para una acción aprendida sencilla, pulsa **Aprender del mando original**, apunta al Broadlink y pulsa la tecla que quieras grabar.
+3. Para una acción aprendida sencilla, pulsa **Aprender del mando original**, apunta al receptor elegido y pulsa la tecla que quieras grabar.
 4. Tras recibirla, pulsa **Guardar cambios**. **Probar señal** es opcional y solo transmite cuando lo seleccionas.
 5. Utiliza la entidad de la función o del estado aprendido en las automatizaciones y scripts de Home Assistant.
 
@@ -167,10 +175,11 @@ La configuración se almacena en Home Assistant, no en el almacenamiento del nav
 
 ## Compatibilidad y límites reales
 
-- **Broadlink:** actualmente se aprende y transmite mediante sus entidades `remote`. Otros adaptadores IR aún no están admitidos.
+- **Compatibilidad de adaptadores**. Comprueba qué entidades expone Home Assistant. Necesitas una emisora y, para aprender, una receptora. Hay adaptadores de ESPHome, Shelly, SMLIGHT, ZHA y [MQTT](https://www.home-assistant.io/integrations/infrared.mqtt/) que las ofrecen. Una entidad `remote` genérica, un tema MQTT o el emparejamiento Zigbee por sí solos son insuficientes. Algunos equipos solo emiten. En el aire acondicionado es importante que el receptor entregue cada señal completa.
+- **Señales**. Si falta la frecuencia, IR Pro usa 38 kHz. Las capturas nativas conservan los tiempos y la frecuencia recibidos. El análisis guiado y la conversión a Broadlink requieren 38 kHz. Si una señal necesaria falta o es incompatible, se detiene la copia completa. Prueba una tecla con el aparato antes de usarla en una automatización.
 - **Estado estimado:** el envío IR habitual no confirma la recepción. La pantalla refleja los ajustes estimados de IR Pro, no una medición del aparato. Usar el mando original fuera de una sesión de aprendizaje no sincroniza IR Pro automáticamente. Esta limitación también existe en el [control de climatización IR sin un receptor compatible](https://esphome.io/components/climate/climate_ir/).
 - Las combinaciones generadas requieren un perfil verificado y compatible. Al desactivar el perfil o reducir los límites, los botones generados afectados dejan de estar disponibles. Sus identificadores se reservan para cuando vuelvan a estar activos mientras el mando conserve el perfil.
-- **Envíos explícitos:** cargar, guardar, duplicar o reiniciar no envía señales por sí solo. Una captura se puede guardar al recibirla. IR Pro comprueba el comando almacenado en Broadlink con cero repeticiones, sin emitir IR; la prueba física sigue siendo opcional.
+- **Envíos explícitos:** cargar, guardar, duplicar o reiniciar no envía señales por sí solo. Una captura se puede guardar al recibirla. Durante el aprendizaje, IR Pro escucha solo al receptor elegido y puede activar la tecla de aprendizaje asociada de Zigbee2MQTT. Comprueba las capturas de Broadlink con cero repeticiones. La prueba física es opcional.
 - **Sensores de ambiente:** temperatura y humedad se detectan en el dispositivo de Home Assistant del emisor. No dependen de nombres de entidad fijados a mano ni seleccionan cualquier termómetro de la habitación. Solo aparecen las lecturas disponibles.
 - Abre **⋮ → Duplicar dispositivo**, elige el emisor y escribe el nombre del nuevo mando. La copia incluye el diseño, los ajustes, las señales aprendidas, las acciones independientes y el perfil guiado con todas sus combinaciones compatibles. Cada entidad nueva usa el emisor y el nombre de destino. Las automatizaciones del original siguen apuntando al original. Si falta alguna grabación necesaria, IR Pro detiene la copia antes de crear el mando.
 - **Eliminación:** borrar una función o un mando elimina sus datos y entidades de IR Pro. Revisa las automatizaciones que los usen. La integración física de Broadlink y sus códigos aprendidos permanecen. **Borrar estados aprendidos** (o **Borrar todos los estados** en mandos manuales) elimina las grabaciones combinadas y sus entidades. Se conservan el diseño, las acciones independientes y el perfil guiado. Una combinación compatible puede seguir disponible como botón generado.
@@ -179,7 +188,7 @@ La configuración se almacena en Home Assistant, no en el almacenamiento del nav
 
 ### Datos locales y resolución de problemas
 
-Home Assistant guarda el diseño, las referencias a las señales y los perfiles calibrados. Broadlink conserva los códigos originales. Para reconocer un protocolo o duplicar un mando en otro emisor, IR Pro lee los códigos necesarios del almacenamiento local de Broadlink en segundo plano. La copia en otro emisor guarda sus propias señales. Protege las copias de seguridad y evita incluir códigos IR, archivos de almacenamiento o tokens de acceso al pedir ayuda.
+Home Assistant guarda el diseño, las referencias a las señales y los perfiles calibrados. IR Pro guarda las capturas nativas en su almacenamiento privado de Home Assistant. Broadlink conserva sus códigos originales. Para analizar las señales, aprender con un Broadlink externo o copiar entre emisores, IR Pro lee en segundo plano los códigos necesarios del almacenamiento local de Broadlink. La copia en otro emisor guarda sus propias señales. Protege las copias de seguridad y evita incluir códigos IR, archivos de almacenamiento o tokens de acceso al pedir ayuda.
 
 Si cambia el formato de almacenamiento de Broadlink o falta una grabación, la guía puede quedar limitada a las capturas manuales. Si falta alguna señal necesaria para copiar a otro emisor, IR Pro detiene la copia. Comprueba que el emisor original está disponible y que sus grabaciones siguen funcionando. Para [comunicar un fallo](https://github.com/K320X/ir-pro/issues), indica las versiones de Home Assistant e IR Pro, el modelo del emisor, los pasos y el mensaje de error sin datos privados.
 
