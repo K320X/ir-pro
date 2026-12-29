@@ -122,7 +122,7 @@ Choose the television icon to start with a compact three-column layout: dual-act
 
 ## Installation
 
-IR Pro requires **Home Assistant 2026.10 or later** and administrator access for setup and editing. First set up a [Home Assistant infrared adapter](https://www.home-assistant.io/connectivity/infrared/) with an `infrared` emitter entity or an existing [Broadlink remote](https://www.home-assistant.io/integrations/broadlink/#remote). Check that the transmitter is available in Home Assistant.
+IR Pro requires **Home Assistant 2026.10 or later** and administrator access for setup and editing. First configure a [Home Assistant infrared adapter](https://www.home-assistant.io/connectivity/infrared/), a [Broadlink remote](https://www.home-assistant.io/integrations/broadlink/#remote) or a [compatible Wi-Fi adapter](#wi-fi-adapters). Check that the transmitter is available in Home Assistant.
 
 <!-- ha-marketplace:exclude-start -->
 
@@ -149,6 +149,18 @@ Open **Settings → Devices & services → Add integration → IR Pro**. Then op
 For example, use the Broadlink in the office to learn a button for a living room proxy. Point the original remote at the office Broadlink. When you press the saved button, the living room proxy sends the signal. Room temperature and humidity still come from the transmitter's device.
 
 IR Pro itself requires no YAML, browser token or manufacturer account. Some adapters need additional configuration in their own integration or firmware.
+
+### Wi-Fi adapters
+
+Set up the adapter in Home Assistant first. Then open **IR Pro → Add transmitter**. You can use a separate learning receiver with any of these transmitters.
+
+| Adapter | Setup and limits |
+| --- | --- |
+| Tuya Wi-Fi / Smart Life | Use [Tuya Local](https://github.com/make-all/tuya-local#irrf-blasters) or a [LocalTuya version with raw_b64](https://github.com/xZetsubou/hass-localtuya/blob/master/custom_components/localtuya/remote.py). For learning, enable the IR `remote` entity. IR Pro pairs it with the native `infrared` emitter when available. Cloud-only devices and RF commands are unsupported. |
+| Tasmota-IR | Enable [Tasmota discovery](https://www.home-assistant.io/integrations/tasmota/) over MQTT with `SetOption19 0`. Use [Tasmota-IR](https://tasmota.github.io/docs/Tasmota-IR/) with `IRSend` and an individual topic. To learn, configure `IRrecv` and run `SetOption58 1` in the device console. Expand **Tasmota devices** and select the IR hardware yourself. Other Tasmota devices can appear in the list. |
+| Xiaomi Mi IR | Configure [Xiaomi IR Remote](https://www.home-assistant.io/integrations/xiaomi_miio/#xiaomi-ir-remote) through `xiaomi_miio`. The supported model IDs are `chuangmi.ir.v2`, `chuangmi.remote.v2`, `chuangmi.remote.h102a03` and `chuangmi.remote.h102c01`. Learning reuses the configured slot on the device. Save any previous capture you need before using that slot. IR Pro keeps its own copy of each recording. |
+
+Test a single button first. Tuya uses 38 kHz. Xiaomi can represent up to 16 distinct pulse lengths after allowing for small measurement differences. Long AC frames may exceed a device's capture buffer. If Tasmota does not confirm a command, check the appliance before repeating it. IR Pro never retries a toggle automatically.
 
 ## Edit, learn and automate
 

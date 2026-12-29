@@ -2,7 +2,11 @@
   "domain": "ir_pro",
   "name": "IR Pro",
   "after_dependencies": [
-    "broadlink"
+    "broadlink",
+    "mqtt",
+    "remote",
+    "tasmota",
+    "xiaomi_miio"
   ],
   "categories": [
     "buttons_remotes",

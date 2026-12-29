@@ -16,7 +16,10 @@ from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.storage import Store
 
-from . import ac_extended, ac_profiles, ac_protocols, duplication, guided, ir_native, ir_signals, presets, setup_guide
+from . import (
+    ac_extended, ac_profiles, ac_protocols, duplication, guided,
+    ir_native, ir_remotes, ir_signals, ir_tasmota, presets, setup_guide,
+)
 from .const import DOMAIN, EMPTY_MODEL, LEARN_TIMEOUT, STORAGE_KEY, STORAGE_VERSION, VERSION
 from .errors import IRProError
 from .localization import normalize_language
@@ -75,6 +78,7 @@ class IRProManager:
         self._presets: dict[str, dict] = {}
         self._preset_counts: dict[str, int] = {}
         self._preset_listeners: set[Callable] = set()
+        self._reporting_availability: dict[str, bool] | None = None
         self._pending_refresh: asyncio.Handle | None = None
         self._source_changed = False
         self._unsubs: list[Callable] = []
@@ -87,20 +91,27 @@ class IRProManager:
         return er.async_get(self.hass)
 
     def _catalogs(self):
-        """Show each physical Broadlink once, and suggest only unambiguous pairs."""
+        """List physical adapters and suggest only unambiguous receiver pairs."""
         devices = dr.async_get(self.hass)
         sources, receivers = ir_native.endpoints(
             self.hass, {e["sourceId"] for e in self.model["emitters"]}
         )
 
         def describe(entry):
+            if isinstance(entry, ir_tasmota.Endpoint):
+                return {"id": entry.id, "entity_id": entry.topic, "device_id": entry.device_id,
+                        "name": entry.name, "model": "Tasmota IR", "bridge": "tasmota",
+                        "available": ir_native.available(self.hass, entry)}
             state = self.hass.states.get(entry.entity_id)
             device = devices.async_get(entry.device_id) if entry.device_id else None
+            brand = {"tuya_local": "Tuya Local", "localtuya": "LocalTuya",
+                     "xiaomi_miio": "Xiaomi Mi IR"}.get(entry.platform)
             name = ((state.name if state else None) or entry.name or entry.original_name
                     or (device and device.name) or entry.entity_id)
             return {
                 "id": entry.id, "entity_id": entry.entity_id, "device_id": entry.device_id,
-                "name": name, "model": (device.model if device else None) or entry.platform.title(),
+                **({"bridge": entry.platform} if entry.platform == ir_remotes.XIAOMI else {}),
+                "name": name, "model": (device.model if device else None) or brand or entry.platform.title(),
                 "available": ir_native.available(self.hass, entry),
             }
 
@@ -299,12 +310,12 @@ class IRProManager:
         return None
 
     def _source(self, source_id: str):
-        source = self.registry.async_get(source_id)
+        source = ir_native.resolve(self.hass, source_id)
         if not source or source.id != source_id or not ir_native.is_emitter(self.hass, source):
             raise IRProError("source_unavailable", "El emisor ya no está disponible en Home Assistant.")
         if not ir_native.available(self.hass, source):
             raise IRProError("source_unavailable", "El emisor está desconectado o desactivado.")
-        return source, self.hass.states.get(source.entity_id)
+        return source, self.hass.states.get(source.entity_id) if source.entity_id else None
 
     def _learning_receiver(self, source_id):
         """Never silently substitute a receiver after a rename, deletion or outage."""
@@ -313,20 +324,34 @@ class IRProManager:
         receiver_id = emitter.get("receiverId", source_id if ir_native.legacy(source) else "")
         if not receiver_id:
             raise IRProError("invalid_signal", "Selecciona un receptor en el menú del emisor para aprender señales.")
-        receiver = self.registry.async_get(receiver_id)
+        receiver = ir_native.resolve(self.hass, receiver_id)
         if (not receiver or receiver.id != receiver_id or not ir_native.available(self.hass, receiver)
                 or not ir_native.is_receiver(self.hass, receiver)):
             raise IRProError("source_unavailable", "El receptor seleccionado no está disponible. Revisa el menú del emisor.")
         return receiver
+
+    def _source_available(self, source_id):
+        # A synchronous notification may query thousands of presets on one
+        # transmitter. Never reuse this snapshot for a send or after a yield.
+        snapshot = self._reporting_availability
+        if snapshot is not None and source_id in snapshot:
+            return snapshot[source_id]
+        try:
+            self._source(source_id)
+        except IRProError:
+            available = False
+        else:
+            available = True
+        if snapshot is not None:
+            snapshot[source_id] = available
+        return available
 
     def function_available(self, key: str) -> bool:
         found = self.find_function(key)
         if not found:
             return False
         emitter, device, function = found
-        try:
-            self._source(emitter["sourceId"])
-        except IRProError:
+        if not self._source_available(emitter["sourceId"]):
             return False
         if key in self._presets:
             return True
@@ -342,11 +367,15 @@ class IRProManager:
     @callback
     def _notify(self, *, source_changed=False) -> None:
         listeners = self._listeners | self._preset_listeners if source_changed else self._listeners
-        for listener in tuple(listeners):
-            try:
-                listener()
-            except Exception:
-                _LOGGER.exception("Unable to update an IR Pro entity")
+        previous, self._reporting_availability = self._reporting_availability, {}
+        try:
+            for listener in tuple(listeners):
+                try:
+                    listener()
+                except Exception:
+                    _LOGGER.exception("Unable to update an IR Pro entity")
+        finally:
+            self._reporting_availability = previous
 
     def async_add_listener(self, listener: Callable, *, preset=False) -> Callable:
         listeners = self._preset_listeners if preset else self._listeners
@@ -370,23 +399,41 @@ class IRProManager:
             data = event.data
             entity_id = data.get("entity_id", "")
             registry_event = event.event_type != EVENT_STATE_CHANGED
-            if entity_id.startswith("remote."):
+            old, new = data.get("old_state"), data.get("new_state")
+            availability_changed = registry_event or not old or not new or (
+                (old.state == STATE_UNAVAILABLE) != (new.state == STATE_UNAVAILABLE)
+            )
+            if event.event_type == "device_registry_updated":
+                device_id = data.get("device_id")
+                if not device_id or not any(
+                    ir_tasmota.PREFIX + device_id in (item["sourceId"], item.get("receiverId"))
+                    for item in self.model["emitters"]
+                ):
+                    return
+                self._source_changed = True
+            elif entity_id.startswith("remote."):
                 source = self.registry.async_get(entity_id)
-                if not (source and source.platform == "broadlink"):
+                if not (source and source.platform in ("broadlink", *ir_remotes.TUYA, ir_remotes.XIAOMI)):
                     if not registry_event or data.get("action") != "remove":
                         return
+                if (not registry_event and old and new and old.state == new.state
+                        and old.attributes.get("supported_features") == new.attributes.get("supported_features")
+                        and old.attributes.get("friendly_name") == new.attributes.get("friendly_name")):
+                    return
                 self._source_changed = True
             elif entity_id.startswith("infrared."):
                 # Timestamps change on every IR frame. Only availability affects the panel.
-                old, new = data.get("old_state"), data.get("new_state")
-                if not registry_event and old and new and (
-                    (old.state == STATE_UNAVAILABLE) == (new.state == STATE_UNAVAILABLE)
-                ):
+                if not availability_changed:
                     return
                 self._source_changed = True
             elif entity_id.startswith("sensor."):
                 sensor = self.registry.async_get(entity_id)
-                if not sensor or not sensor.device_id:
+                if sensor and sensor.platform == "tasmota" and sensor.device_id:
+                    if availability_changed:
+                        self._source_changed = True
+                    elif new.attributes.get("device_class") not in ("temperature", "humidity"):
+                        return
+                elif not sensor or not sensor.device_id:
                     if not registry_event or data.get("action") != "remove":
                         return
                 elif (not registry_event and "new_state" in data and not any(
@@ -403,6 +450,11 @@ class IRProManager:
                 entry = self.registry.async_get(entity_id)
                 if not entry or entry.platform != DOMAIN:
                     return
+            elif availability_changed and entity_id.startswith(("binary_sensor.", "switch.", "light.", "fan.", "cover.", "camera.")):
+                entry = self.registry.async_get(entity_id)
+                if not entry or entry.platform != "tasmota":
+                    return
+                self._source_changed = True
             else:
                 return
             if self._pending_refresh is None:
@@ -410,6 +462,16 @@ class IRProManager:
 
         self._unsubs.append(self.hass.bus.async_listen(EVENT_STATE_CHANGED, changed))
         self._unsubs.append(self.hass.bus.async_listen("entity_registry_updated", changed))
+        self._unsubs.append(self.hass.bus.async_listen("device_registry_updated", changed))
+        if "mqtt" in self.hass.data:
+            from homeassistant.components import mqtt
+
+            @callback
+            def connection_changed(connected):
+                if not self._closing:
+                    self._notify(source_changed=True)
+
+            self._unsubs.append(mqtt.async_subscribe_connection_status(self.hass, connection_changed))
 
     def _prepare_entity_renames(self, candidate: dict, renames: dict | None) -> tuple[dict, list[tuple[str, str, str]]]:
         """Allow only explicit existing-function renames, before any side effects."""
@@ -474,14 +536,17 @@ class IRProManager:
                 raise IRProError("invalid_model", "El emisor no está disponible en Home Assistant.")
             target = duplication.new_device(model, emitter, original, name.strip(), self.registry.entities)
             source_id = source["sourceId"]
-            destination = self.registry.async_get(emitter["sourceId"])
+            destination = ir_native.resolve(self.hass, emitter["sourceId"])
             if source_id != emitter["sourceId"] and (not destination or destination.id != emitter["sourceId"]):
                 raise IRProError("source_unavailable", "El emisor ya no está disponible en Home Assistant.")
             await duplication.attach_signals(
                 self.hass, self.registry.async_get(source_id), source_id, original,
                 emitter["sourceId"], target, records,
-                native=bool(destination and destination.entity_id.startswith("infrared.")),
+                native=bool(destination and not ir_native.legacy(destination)),
             )
+            if source_id != emitter["sourceId"]:
+                for key in records.keys() - self.signals.keys():
+                    self._check_frame(destination, records[key]["command"], "invalid_model")
             emitter["devices"].append(target)
             # All device data comes from our own saved model, including historical
             # captures that may have a different scope than the current controls.
@@ -509,7 +574,7 @@ class IRProManager:
             for emitter in model["emitters"]:
                 receiver_id = emitter.get("receiverId")
                 if receiver_id and previous.get(emitter["id"]) != receiver_id:
-                    receiver = self.registry.async_get(receiver_id)
+                    receiver = ir_native.resolve(self.hass, receiver_id)
                     if (not receiver or receiver.id != receiver_id or not ir_native.is_receiver(self.hass, receiver)
                             or not ir_native.available(self.hass, receiver)):
                         raise IRProError("invalid_model", "El receptor seleccionado no está disponible. Revisa el menú del emisor.")
@@ -560,6 +625,8 @@ class IRProManager:
                     await ir_native.send(self.hass, source, record["command"])
             except Exception as err:
                 _LOGGER.debug("Infrared send failed (%s)", type(err).__name__)
+                if isinstance(source, ir_tasmota.Endpoint):
+                    raise IRProError("command_failed", "Tasmota no ha confirmado el envío. Comprueba el equipo antes de repetir la orden.") from None
                 raise IRProError("command_failed", "No se ha podido completar la operación con el emisor.") from None
             return
         data = {"entity_id": source.entity_id, "device": record["device"], "command": record["command"]}
@@ -601,11 +668,19 @@ class IRProManager:
             _LOGGER.debug("Infrared capture failed (%s)", type(err).__name__)
             raise IRProError("learn_failed", "No se ha capturado una señal válida. Vuelve a aprenderla.") from None
 
+    @staticmethod
+    def _check_frame(source, command, error):
+        try:
+            ir_native.check_command(source, command)
+        except ValueError:
+            raise IRProError(error, "Este emisor no admite el formato de la señal. Elige otro emisor.") from None
+
     def _lock_key(self, source_id):
         # A combined proxy has separate HA IDs for its LED and receiver.
         # Avoid learning our own sends when another remote borrows that receiver.
         endpoint = self.registry.async_get(source_id)
-        if endpoint and endpoint.device_id and endpoint.entity_id.startswith("infrared."):
+        if endpoint and endpoint.device_id and (endpoint.entity_id.startswith("infrared.")
+                                               or endpoint.platform in ir_remotes.TUYA):
             return "infrared:" + endpoint.device_id
         return source_id
 
@@ -689,6 +764,7 @@ class IRProManager:
                             ir_signals.decode(record["command"])
                         except (ValueError, TypeError):
                             raise IRProError("learn_failed", "No se ha capturado una señal válida. Vuelve a aprenderla.") from None
+                self._check_frame(self._source(source_id)[0], record["command"], "learn_failed")
                 record["captured"] = True
                 async with self._lock:
                     if self._learning_receiver(source_id).id != receiver.id:
@@ -752,12 +828,7 @@ class IRProManager:
     async def async_setup_status(self, device_id):
         """Compare planned keys with actual HA registrations. Never send IR."""
         emitter, device = self._find_device(device_id)
-        try:
-            self._source(emitter["sourceId"])
-        except IRProError:
-            online = False
-        else:
-            online = True
+        online = self._source_available(emitter["sourceId"])
         keys = {fn["key"]: fn["type"] for fn in device["functions"]}
         keys.update({key: "button" for key, row in self._presets.items() if row["device_id"] == device_id})
         registered = disabled = ready = inactive = 0
@@ -1129,7 +1200,7 @@ class IRProManager:
             "identifiers": {(DOMAIN, device["id"])}, "name": device["name"],
             "manufacturer": "IR Pro", "model": "Mando virtual" if language == "es" else "Virtual remote",
         }
-        source = self.registry.async_get(emitter["sourceId"])
+        source = ir_native.resolve(self.hass, emitter["sourceId"])
         if source and source.device_id:
             fields["via_device_id"] = source.device_id
         return fields

@@ -1077,10 +1077,14 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
   function editReceiver(source,emitter) {
     const creating=!emitter;
     const selected=emitter?.receiverId??source.receiverId??'';
-    const choices=receivers.map(item=>'<option value="'+esc(item.id)+'"'+(selected===item.id?' selected':'')+(item.available?'':' disabled')+'>'+esc(item.name)+' · '+esc(item.entity_id)+(item.available?'':' · '+esc(t('No disponible')))+'</option>');
+    const option=item=>'<option value="'+esc(item.id)+'"'+(selected===item.id?' selected':'')+(item.available?'':' disabled')+'>'+esc(item.name)+' · '+esc(item.entity_id)+(item.available?'':' · '+esc(t('No disponible')))+'</option>';
+    const choices=receivers.filter(item=>item.bridge!=='tasmota').map(option);
+    const bridges=receivers.filter(item=>item.bridge==='tasmota');
+    if(bridges.length)choices.push('<optgroup label="Tasmota IR">'+bridges.map(option).join('')+'</optgroup>');
     if(selected&&!receivers.some(item=>item.id===selected))choices.unshift('<option value="'+esc(selected)+'" selected disabled>'+esc(t('Receptor no disponible'))+'</option>');
     const body=(creating?field('Nombre del emisor','<input id="emitter-name" maxlength="70" value="'+esc(source.name.slice(0,70))+'">'):'')+
       '<p class="muted small ir-endpoint">'+esc(source.model)+' · '+esc(source.entity_id)+'</p>'+
+      (source.bridge==='tasmota'?'<p class="muted small">'+h('Para enviar señales necesitas el firmware Tasmota-IR y una salida IRSend configurada.')+'</p>':'')+
       field('Receptor para aprender','<select id="ir-receiver"><option value=""'+(!selected?' selected':'')+' data-ir-text="'+binding('Solo emitir')+'">'+esc(t('Solo emitir'))+'</option>'+choices.join('')+'</select>')+
       '<p class="muted small" id="receiver-hint"></p><p id="form-error" class="warning" hidden></p>';
     showModal(creating?'Personalizar emisor':'Receptor para aprender',body,[{label:'Cancelar'},{label:creating?'Añadir emisor':'Guardar',className:'primary',run:async()=>{
@@ -1102,9 +1106,14 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
       else target.receiverId=previous;
     }}],()=>{
       const select=$('#ir-receiver');
-      const explain=()=>bindText($('#receiver-hint'),select.value?
-        'Para aprender, apunta al receptor elegido. Las señales se enviarán desde este emisor.':
-        'Puedes duplicar aquí un mando de otro emisor. Para aprender señales nuevas, elige un receptor en el menú del emisor.');
+      const explain=()=>{
+        const receiver=receivers.find(item=>item.id===select.value);
+        const hint=$('#receiver-hint');
+        if(receiver?.bridge==='tasmota')return bindText(hint,'Para aprender, configura IRrecv y ejecuta SetOption58 1 en la consola de Tasmota. Apunta al receptor elegido.');
+        if(receiver?.bridge==='xiaomi_miio')return bindText(hint,'Cada aprendizaje sustituye la última captura de la memoria del Xiaomi. IR Pro conserva las señales que ya has guardado.');
+        bindText(hint,select.value?'Para aprender, apunta al receptor elegido. Las señales se enviarán desde este emisor.':
+          'Puedes duplicar aquí un mando de otro emisor. Para aprender señales nuevas, elige un receptor en el menú del emisor.');
+      };
       explain();select.addEventListener('change',explain,{signal:modalAbort.signal});
     });
   }
@@ -1129,21 +1138,25 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
   }
   function addEmitter() {
     const sources=catalog.filter(source=>!model.emitters.some(emitter=>emitter.sourceId===source.id));
-    let chosen=sources.find(source=>source.available)?.id||'';
-    const choices=sources.map(source=>{
+    let chosen=sources.find(source=>source.available&&source.bridge!=='tasmota')?.id||'';
+    const choice=source=>{
       const active=source.id===chosen;
-      const label=!source.available?'No disponible':source.canLearn?'Con receptor':'Solo emitir';
+      const label=!source.available?'No disponible':source.bridge==='tasmota'?'Requiere Tasmota-IR':source.canLearn?'Con receptor':'Solo emitir';
       return '<button type="button" class="choice ir-endpoint'+(active?' selected':'')+'" aria-pressed="'+active+
         '" data-source="'+esc(source.id)+'"'+(!source.available?' disabled':'')+'>'+glyph('radio')+
         '<strong>'+esc(source.name)+'</strong><span>'+esc(source.model)+'</span><small>'+esc(source.entity_id)+' · '+h(label)+'</small></button>';
-    });
-    showModal('Añadir emisor','<div class="stack">'+(choices.length?choices.join(''):'<p class="muted">'+h('No hay emisores disponibles para añadir. Configura un emisor de infrarrojos o un mando Broadlink en Home Assistant.')+'</p>')+'</div>',[{label:'Cancelar'},{label:'Siguiente',className:'primary',run:()=>{
+    };
+    const choices=sources.filter(item=>item.bridge!=='tasmota').map(choice);
+    const bridges=sources.filter(item=>item.bridge==='tasmota');
+    if(bridges.length)choices.push('<details class="ir-bridges"><summary>'+h('Dispositivos Tasmota')+'</summary><div class="stack"><p class="muted small">'+h('Elige solo un equipo con infrarrojos. Home Assistant también detecta otros dispositivos Tasmota.')+'</p>'+bridges.map(choice).join('')+'</div></details>');
+    showModal('Añadir emisor','<div class="stack">'+(choices.length?choices.join(''):'<p class="muted">'+h('Configura primero un adaptador de infrarrojos, Broadlink, Tuya Local, Xiaomi Mi IR o Tasmota en Home Assistant.')+'</p>')+'</div>',[{label:'Cancelar'},{label:'Siguiente',className:'primary',run:()=>{
       const source=sources.find(item=>item.id===chosen&&item.available);if(!source){toast('Selecciona un emisor disponible.');return;}
       editReceiver(source);
     }}],()=>{
       const buttons=$$('[data-source]',modalBody);
       buttons.forEach(button=>button.addEventListener('click',()=>{
         chosen=button.dataset.source;
+        modalFoot.lastElementChild.disabled=false;
         for(const item of buttons){
           item.classList.toggle('selected',item===button);
           item.setAttribute('aria-pressed',String(item===button));

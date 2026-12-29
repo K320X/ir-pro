@@ -2,6 +2,7 @@
 
 ## 1.5.0 (unreleased)
 
+- Add local learning and sending for compatible Tuya Wi-Fi / Smart Life remotes, Tasmota-IR over MQTT and Xiaomi Mi IR. Check signal compatibility before saving or copying and require explicit selection of Tasmota hardware.
 - Discover Home Assistant infrared emitters and receivers alongside existing Broadlink remotes. Keep each Broadlink listed once and preserve existing signal references, device IDs and automation entities.
 - Choose a receiver when adding a transmitter or change it in the transmitter menu. A send-only adapter can use a copied remote or borrow a receiver from another room.
 - Capture native IR timings privately, use compatible 38 kHz signals for guided AC learning, and reject incomplete cross-transmitter copies. Ignore IR timestamp changes so listening does not refresh the panel.

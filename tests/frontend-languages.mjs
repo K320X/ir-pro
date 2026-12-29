@@ -204,6 +204,34 @@ for(const language of ['es','en']){
 }
 console.log('Transmitter discovery, send-only setup and external receiver editing passed in both languages.');
 
+for(const language of ['es','en']){
+ const h=controlEditorHarness(language),{scope}=h,t=key=>scope.locale.t(key);
+ const bridge={id:'tasmota_abc',bridge:'tasmota',entity_id:'ir_room',name:'IR Room',model:'Tasmota IR',available:true,receiverId:'tasmota_abc',canLearn:true};
+ scope.catalog=[bridge];scope.receivers=[bridge,{...bridge,id:'mi',bridge:'xiaomi_miio',name:'Xiaomi',entity_id:'remote.mi'}];
+ vm.runInContext(['editReceiver','addEmitter'].map(extract).join('\n'),scope);
+ vm.runInContext('addEmitter()',scope);
+ const next=h.button(t('Siguiente'));
+ assert.ok(next.disabled);
+ assert.ok(h.control('details summary').textContent.includes(t('Dispositivos Tasmota')));
+ await h.control('details [data-source="tasmota_abc"]').click();
+ assert.equal(next.disabled,false);
+ await next.click();
+ assert.ok(scope.modalBody.textContent.includes('IRSend'));
+ assert.ok(h.control('optgroup option').hasAttribute('selected'));
+ await h.change('#ir-receiver',bridge.id);
+ assert.ok(h.control('#receiver-hint').textContent.includes('SetOption58 1'));
+ await h.change('#ir-receiver','mi');
+ assert.ok(h.control('#receiver-hint').textContent.includes(language==='es'?'memoria del Xiaomi':'Xiaomi learning slot'));
+ await h.change('#ir-receiver','');
+ assert.ok(!h.control('#receiver-hint').textContent.includes('SetOption58 1'));
+ await h.change('#ir-receiver',bridge.id);
+ await h.button(t('Añadir emisor')).click();
+ const row=h.calls.at(-1)[1].model.emitters.at(-1);
+ assert.equal(row.sourceId,bridge.id);assert.equal(row.receiverId,bridge.id);
+ assert.equal(JSON.stringify(row).includes('ir_room'),false);
+}
+console.log('Tasmota selection requires an explicit choice and shows localized IR setup instructions.');
+
 // A language switch during the real asynchronous capture keeps the operation
 // and its user-edited name alive. Completion uses the new language once, then
 // can be saved without changing the captured IR reference or state settings.

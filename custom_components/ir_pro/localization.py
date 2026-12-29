@@ -18,6 +18,10 @@ def normalize_language(language: Any) -> str:
 # key, existing Spanish diagnostic, English presentation. Explicit keys also
 # serve as native Home Assistant exception translation keys.
 MESSAGES = (
+    ("ir_unsupported_frame", "Este emisor no admite el formato de la señal. Elige otro emisor.", "This transmitter cannot reproduce this signal. Choose another transmitter."),
+    ("tasmota_raw", "Activa SetOption58 1 en la consola de Tasmota y repite el aprendizaje.", "Run SetOption58 1 in the Tasmota console and try learning again."),
+    ("tasmota_truncated", "Tasmota ha recibido una señal incompleta. Repite el paso o elige otro receptor.", "Tasmota received an incomplete signal. Repeat this step or choose another receiver."),
+    ("tasmota_reply", "Tasmota no ha confirmado el envío. Comprueba el equipo antes de repetir la orden.", "Tasmota did not confirm the command. Check the appliance before sending it again."),
     ("select_receiver", "Selecciona un receptor en el menú del emisor para aprender señales.", "Select a receiver in the transmitter menu to learn signals."),
     ("receiver_unavailable", "El receptor seleccionado no está disponible. Revisa el menú del emisor.", "The selected receiver is unavailable. Check the transmitter menu."),
     ("incomplete_copy", "No se han podido leer todas las señales del mando original. No se ha creado una copia parcial.", "Some signals could not be read from the original remote. No partial copy was created."),

@@ -12,6 +12,18 @@
     }
   },
   "exceptions": {
+    "ir_unsupported_frame": {
+      "message": "Este emisor no admite el formato de la señal. Elige otro emisor."
+    },
+    "tasmota_raw": {
+      "message": "Activa SetOption58 1 en la consola de Tasmota y repite el aprendizaje."
+    },
+    "tasmota_truncated": {
+      "message": "Tasmota ha recibido una señal incompleta. Repite el paso o elige otro receptor."
+    },
+    "tasmota_reply": {
+      "message": "Tasmota no ha confirmado el envío. Comprueba el equipo antes de repetir la orden."
+    },
     "select_receiver": {
       "message": "Selecciona un receptor en el menú del emisor para aprender señales."
     },

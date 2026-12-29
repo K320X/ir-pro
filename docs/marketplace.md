@@ -1,6 +1,6 @@
 # IR Pro release and catalog checklist
 
-IR Pro is a community integration for Home Assistant infrared adapters and existing Broadlink remotes. Its domain is `ir_pro`. One configuration entry manages all transmitters. The [English](../README.md) and [Spanish](README.es.md) guides cover installation, permissions, learning, duplication and recovery.
+IR Pro is a community integration for Home Assistant infrared adapters, Broadlink remotes and [compatible Wi-Fi devices](../README.md#wi-fi-adapters). Its domain is `ir_pro`. One configuration entry manages all transmitters. The [English](../README.md) and [Spanish](README.es.md) guides cover installation, permissions, learning, duplication and recovery.
 
 ## Prepare locally
 
@@ -13,6 +13,8 @@ IR Pro is a community integration for Home Assistant infrared adapters and exist
 
 With Core and its infrared dependency installed, run `python -m scripts.check_infrared` from the repository root. The script creates an isolated temporary configuration and virtual IR endpoints. It exercises Core's registry lookup, receiver callback, IR Pro storage, reload and a single explicit transmission. It does not start the Home Assistant server. Test a physical appliance separately.
 
+For the optional adapters run `python -m scripts.check_ir_bridges` with Core's MQTT, Tasmota and Xiaomi Miio integration dependencies plus TinyTuya installed in the test environment. This checks Core registry and MQTT dispatch, HATasmota topics, Xiaomi's remote class and TinyTuya pulse encoding with simulated endpoints. These packages are only needed for this additional check.
+
 ### Integration checks
 
 | Scenario | Expected result |
@@ -20,6 +22,9 @@ With Core and its infrared dependency installed, run `python -m scripts.check_in
 | Load, edit, duplicate or reload | No unsolicited IR. Existing remote IDs, learned references and user-renamed entities stay intact. A new copy gets distinct IDs. |
 | Access from a regular account | IR Pro management requests and subscriptions are denied. Native button and switch permissions stay under Home Assistant control. |
 | Native IR transmitter and receiver | Select a local or separate receiver, cancel, retry and reload. An unknown timestamp before the first frame is valid. Receiving a frame must not refresh the remote. |
+| Tuya Local and LocalTuya | Pair the IR LED and remote once. Check cancellation, stale data and unchanged provider code stores. Recheck the single-capture methods against each installed community integration. |
+| Tasmota-IR | Check discovery topics, availability, incomplete frames and missing replies. Open the selector with a non-IR Tasmota present. Nothing should transmit on discovery or retry after a timeout. |
+| Xiaomi Mi IR | Use a disposable learning slot. Check the configured miIO client, cancel and retry, and reject frames that cannot fit in the timing table. |
 | Mixed installations | List a Broadlink with both entities once. Copy in both directions. Verify old IDs, independent keys, complete presets, send-only operation and rejection of incompatible signals. |
 | Broadlink code store is absent, malformed or newer than expected | Read only in the executor. Never rewrite another integration's files. Skip unrecognized codes and reject incomplete cross-transmitter copies. |
 | Multiple AC profiles | The preview, generated buttons and registry agree. The stress test covers four synthetic remotes with 3,801 combinations each. Large registrations yield to Home Assistant between groups. |
@@ -27,6 +32,8 @@ With Core and its infrared dependency installed, run `python -m scripts.check_in
 | Learn, cancel, retry and test | Cancellation frees the listener. Only an explicit test or command sends IR. Confirm actual appliance behavior separately on authorized hardware. |
 
 Native adapters use the [Home Assistant infrared API](https://contributors.home-assistant.io/core/entities/infrared/) for subscription and transmission. Broadlink remotes keep their [remote actions](https://www.home-assistant.io/integrations/broadlink/#remote). Reading a Broadlink recording for protocol recognition, a separate receiver or a cross-transmitter copy also depends on the internal shape of Broadlink's version 1 code store. Recheck that assumption against supported Core versions. Keep raw recordings and storage files out of issues and release artifacts. IR Pro saves its own detached snapshots through Home Assistant Store, using the existing storage key and version.
+
+The local adapters depend on version-specific internals for capabilities that the generic remote service cannot return. Recheck the remote entity lookup, Tuya capture methods and events, Xiaomi client and slot, and Tasmota discovery data when upgrading Core or a provider. Test each model before claiming physical compatibility.
 
 ## When publication is authorized
 

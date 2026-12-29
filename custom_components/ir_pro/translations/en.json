@@ -12,6 +12,18 @@
     }
   },
   "exceptions": {
+    "ir_unsupported_frame": {
+      "message": "This transmitter cannot reproduce this signal. Choose another transmitter."
+    },
+    "tasmota_raw": {
+      "message": "Run SetOption58 1 in the Tasmota console and try learning again."
+    },
+    "tasmota_truncated": {
+      "message": "Tasmota received an incomplete signal. Repeat this step or choose another receiver."
+    },
+    "tasmota_reply": {
+      "message": "Tasmota did not confirm the command. Check the appliance before sending it again."
+    },
     "select_receiver": {
       "message": "Select a receiver in the transmitter menu to learn signals."
     },

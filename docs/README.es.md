@@ -129,7 +129,7 @@ Al elegir el icono de televisión se crea una disposición de tres columnas con 
 
 ## Instalación
 
-Necesitas **Home Assistant 2026.10 o posterior** y permisos de administrador para crear y editar mandos. Configura primero un [adaptador de infrarrojos de Home Assistant](https://www.home-assistant.io/connectivity/infrared/) con una entidad emisora `infrared` o un [mando Broadlink](https://www.home-assistant.io/integrations/broadlink/#remote) con entidad `remote`. Comprueba que el emisor está disponible en Home Assistant.
+Necesitas **Home Assistant 2026.10 o posterior** y permisos de administrador para crear y editar mandos. Configura primero un [adaptador de infrarrojos de Home Assistant](https://www.home-assistant.io/connectivity/infrared/), un [Broadlink](https://www.home-assistant.io/integrations/broadlink/#remote) o un [adaptador Wi-Fi compatible](#adaptadores-wi-fi). Comprueba que el emisor está disponible en Home Assistant.
 
 <!-- ha-marketplace:exclude-start -->
 
@@ -156,6 +156,18 @@ Entra en **Ajustes → Dispositivos y servicios → Añadir integración → IR 
 Por ejemplo, puedes aprender una tecla con el Broadlink del despacho y enviarla desde un emisor del salón. Al grabar, apunta al Broadlink del despacho. Al pulsar la tecla guardada, la señal saldrá del salón. La temperatura y la humedad seguirán siendo las del dispositivo emisor.
 
 IR Pro no necesita YAML, tokens del navegador ni una cuenta del fabricante. Algunos adaptadores requieren ajustes en su integración o en su firmware.
+
+### Adaptadores Wi-Fi
+
+Configura el equipo en Home Assistant y entra en **IR Pro → Añadir emisor**. Con cualquiera de estos emisores puedes aprender las señales usando otro receptor.
+
+| Adaptador | Configuración y límites |
+| --- | --- |
+| Tuya Wi-Fi / Smart Life | Usa [Tuya Local](https://github.com/make-all/tuya-local#irrf-blasters) o una [versión de LocalTuya con raw_b64](https://github.com/xZetsubou/hass-localtuya/blob/master/custom_components/localtuya/remote.py). Para aprender, activa la entidad `remote` de infrarrojos. IR Pro la asocia con la emisora `infrared` del mismo equipo cuando está disponible. Quedan fuera los equipos que solo funcionan por la nube y los comandos de radiofrecuencia. |
+| Tasmota-IR | Activa el [descubrimiento de Tasmota](https://www.home-assistant.io/integrations/tasmota/) por MQTT con `SetOption19 0`. Usa [Tasmota-IR](https://tasmota.github.io/docs/Tasmota-IR/) con `IRSend` y un tema MQTT exclusivo del equipo. Para aprender, configura `IRrecv` y ejecuta `SetOption58 1` en la consola del dispositivo. Despliega **Dispositivos Tasmota** y elige el de infrarrojos. También pueden aparecer equipos sin infrarrojos. |
+| Xiaomi Mi IR | Configura [Xiaomi IR Remote](https://www.home-assistant.io/integrations/xiaomi_miio/#xiaomi-ir-remote) con `xiaomi_miio`. Se reconocen `chuangmi.ir.v2`, `chuangmi.remote.v2`, `chuangmi.remote.h102a03` y `chuangmi.remote.h102c01`. Al aprender se reutiliza la posición de memoria configurada en el equipo. Si necesitas la captura anterior de esa posición, guárdala antes. IR Pro conserva una copia propia de cada señal aprendida. |
+
+Prueba primero un botón. Tuya usa 38 kHz. Xiaomi admite hasta 16 duraciones de pulso distintas tras agrupar pequeñas variaciones de medida. Algunas señales de aire acondicionado pueden superar la memoria del receptor. Si Tasmota no confirma el envío, comprueba el aparato antes de volver a pulsar. IR Pro evita repetir la orden automáticamente.
 
 ## Editar, aprender y automatizar
 

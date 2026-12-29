@@ -43,13 +43,18 @@ class VirtualReceiver(infrared.InfraredReceiverEntity):
         self._handle_received_signal(infrared.InfraredReceivedSignal(timings=frame))
 
 
-async def check(folder):
+async def new_hass(folder):
     hass = core.HomeAssistant(folder)
     hass.config_entries = ConfigEntries(hass, {})
     await hass.config_entries.async_initialize()
     dr.async_setup(hass)
     await dr.async_load(hass, load_empty=True)
     await er.async_load(hass, load_empty=True)
+    return hass
+
+
+async def check(folder):
+    hass = await new_hass(folder)
     # Supply just the component lookup table. Use public Core IR helpers,
     # registry, state machine and storage, without starting integrations.
     entities = {}
