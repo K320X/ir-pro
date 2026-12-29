@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.5.0 (unreleased)
+## 1.5.0
 
 - Add local learning and sending for compatible Tuya Wi-Fi / Smart Life remotes, Tasmota-IR over MQTT and Xiaomi Mi IR. Check signal compatibility before saving or copying and require explicit selection of Tasmota hardware.
 - Discover Home Assistant infrared emitters and receivers alongside existing Broadlink remotes. Keep each Broadlink listed once and preserve existing signal references, device IDs and automation entities.
