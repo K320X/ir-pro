@@ -91,6 +91,25 @@ class ValidationTests(unittest.TestCase):
                 candidate["emitters"][0]["devices"][0]["iconColor"] = invalid
                 self.validate_candidate(candidate, baseline)
 
+    def test_device_row_color_is_independent_and_survives_legacy_saves(self):
+        baseline, _ = self.validate_candidate(model_fixture())
+        baseline["emitters"][0]["devices"][0]["iconColor"] = "amber"
+        for tone in ("theme", "icon", "green"):
+            candidate = deepcopy(baseline)
+            device = candidate["emitters"][0]["devices"][0]
+            device["rowColor"] = tone
+            current, _ = self.validate_candidate(candidate, baseline)
+            self.assertEqual(current, candidate)
+            legacy_save, _ = self.validate_candidate(baseline, current)
+            self.assertEqual(legacy_save, current)
+            device["rowColor"] = "neutral"
+            reset, _ = self.validate_candidate(candidate, current)
+            self.assertEqual(reset, baseline)
+        for invalid in ("#ff0022", "other", None, []):
+            with self.subTest(invalid=invalid), self.assertRaises(self.error):
+                device["rowColor"] = invalid
+                self.validate_candidate(candidate, baseline)
+
     def test_cannot_move_existing_device_between_emitters(self):
         current = model_fixture()
         candidate = deepcopy(current)

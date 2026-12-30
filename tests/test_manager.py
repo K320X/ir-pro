@@ -178,11 +178,11 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(self.error):
             await self.manager.async_confirm_signal(reference)
 
-    async def test_device_icon_color_survives_reload_and_can_be_changed_on_a_copy(self):
+    async def test_device_colors_survive_reload_and_can_be_changed_on_a_copy(self):
         ref = await self.prepare_captured_button()
         candidate = self.manager.envelope()["model"]
         candidate["emitters"][0].update(iconColor="green", rowColor="violet")
-        candidate["emitters"][0]["devices"][0]["iconColor"] = "blue"
+        candidate["emitters"][0]["devices"][0].update(iconColor="blue", rowColor="icon")
         await self.manager.async_save_model(candidate, self.manager.revision)
         restored = self.manager_class(self.hass, self.entry)
         await restored.async_load()
@@ -192,10 +192,12 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         )
         original, clone = result["model"]["emitters"][0]["devices"]
         self.assertEqual(clone["iconColor"], "blue")
-        clone["iconColor"] = "amber"
+        self.assertEqual(clone["rowColor"], "icon")
+        clone.update(iconColor="amber", rowColor="pink")
         result = await restored.async_save_model(result["model"], restored.revision)
         devices = result["model"]["emitters"][0]["devices"]
         self.assertEqual([device["iconColor"] for device in devices], ["blue", "amber"])
+        self.assertEqual([device["rowColor"] for device in devices], ["icon", "pink"])
         self.assertEqual(devices[0], original)
         self.assertEqual(devices[0]["functions"][0]["signal_refs"], {"press": ref})
         self.assertEqual(self.calls("send_command"), [])

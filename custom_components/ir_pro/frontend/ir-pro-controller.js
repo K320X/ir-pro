@@ -1,10 +1,10 @@
-import {openGuide,guideActive,guideStatus,limitTarget} from './ir-pro-guided.js?v=1.5.0';
-import {icon} from './ir-pro-icons.js?v=1.5.0';
-import {importModel,exportModel,reconcileCanonical,independentStateEffect,linkedActionEffect,actionStateField,controlledStateFields,recordStateFields,projectState,scopedStateKey,stateRecordMatches,findSavedState} from './ir-pro-model.js?v=1.5.0';
-import {mountIconPickers} from './ir-pro-pickers.js?v=1.5.0';
-import {createModalScrollLock} from './ir-pro-modal-scroll.js?v=1.5.0';
-import {createControlEditor,controlNeedsState} from './ir-pro-editing.js?v=1.5.0';
-import {createI18n} from './ir-pro-i18n.js?v=1.5.0';
+import {openGuide,guideActive,guideStatus,limitTarget} from './ir-pro-guided.js?v=1.6.0';
+import {icon} from './ir-pro-icons.js?v=1.6.0';
+import {importModel,exportModel,reconcileCanonical,independentStateEffect,linkedActionEffect,actionStateField,controlledStateFields,recordStateFields,projectState,scopedStateKey,stateRecordMatches,findSavedState} from './ir-pro-model.js?v=1.6.0';
+import {mountIconPickers} from './ir-pro-pickers.js?v=1.6.0';
+import {createModalScrollLock} from './ir-pro-modal-scroll.js?v=1.6.0';
+import {createControlEditor,controlNeedsState} from './ir-pro-editing.js?v=1.6.0';
+import {createI18n} from './ir-pro-i18n.js?v=1.6.0';
 export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n('es')) {
   const scope=root.getRootNode(),lifecycle=new AbortController();
   let disposed=false,catalog=initial.catalog||[],receivers=initial.receivers||[],revision=initial.revision||0,saveQueue=Promise.resolve(true),saveFailed=false,actionError='',signalBusy=false,independentSending=false,operation=0,pendingSaves=0,unsubscribe=null,lastAmbientSnapshot='',deferredEnvelope=null,scrollGeneration=0,inputGeneration=0,lastRenderedRoute='';
@@ -508,12 +508,17 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     const list=app.querySelector('[data-state-list]');
     if(list)mountStateList(d,list);
   }
+  function rowTone(iconColor='theme',rowColor='neutral') {
+    return rowColor==='icon'?iconColor:rowColor;
+  }
   function emitterHeading(e,actions='') {
     const details=[esc(e.model),e.receiverId===''?h('Solo emitir'):''].filter(Boolean).join(' · ');
-    const icon=e.iconColor||'theme',tone=e.rowColor==='icon'?icon:e.rowColor||'neutral';
-    return '<div class="emitter-header" data-tone="'+esc(tone)+'">'+
-      '<div class="emitter-title" data-tone="'+esc(icon)+'">'+glyph('radio')+'<div class="emitter-identity"><h2>'+esc(e.name)+'</h2>'+
+    return '<div class="emitter-header" data-tone="'+esc(rowTone(e.iconColor,e.rowColor))+'">'+
+      '<div class="emitter-title" data-tone="'+esc(e.iconColor||'theme')+'">'+glyph('radio')+'<div class="emitter-identity"><h2>'+esc(e.name)+'</h2>'+
       (details?'<span class="muted small">'+details+'</span>':'')+'</div></div>'+actions+'</div>';
+  }
+  function deviceLabel(d) {
+    return '<span class="device-icon" data-tone="'+esc(d.iconColor||'theme')+'">'+glyph(d.icon)+'</span><strong>'+esc(d.name)+'</strong>';
   }
   function renderHome() {
     app.innerHTML='<div class="page-head emitters-head"><h1>'+h('Emisores')+'</h1>'+
@@ -524,8 +529,8 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
           '<button class="icon-btn" data-emitter-menu="'+esc(e.id)+'"'+attr('aria-label','Opciones de {name}',{name:e.name})+'>'+glyph('more')+'</button></div>';
         return '<section class="emitter-card">'+emitterHeading(e,actions)+
           '<div class="device-list">'+(e.devices.length?e.devices.map(d=>
-            '<div class="device-item"><button class="device-open" data-open="'+esc(d.id)+'">'+
-            '<span class="device-icon" data-tone="'+esc(d.iconColor||'theme')+'">'+glyph(d.icon)+'</span><strong>'+esc(d.name)+'</strong></button>'+
+            '<div class="device-item" data-tone="'+esc(rowTone(d.iconColor,d.rowColor))+'">'+
+            '<button class="device-open" data-open="'+esc(d.id)+'">'+deviceLabel(d)+'</button>'+
             '<button class="icon-btn" data-device-menu="'+esc(d.id)+'"'+attr('aria-label','Opciones de {name}',{name:d.name})+'>'+glyph('more')+'</button></div>'
           ).join(''):'<p class="muted">'+h('Añade tu primer dispositivo.')+'</p>')+'</div></section>';
       }).join('')+'</div>';
@@ -1090,18 +1095,29 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     };
   }
   function renameDevice(d) {
-    const color=colorChoices(d,'iconColor');
+    const color=colorChoices(d,'iconColor'),row=colorChoices(d,'rowColor');
     showModal('Nombre, icono y color',
       field('Nombre del dispositivo','<input id="rename-device" maxlength="70" value="'+esc(d.name)+'">')+
       '<div class="device-appearance" data-tone="'+color.value+'">'+
-      field('Icono','<select id="rename-device-icon">'+selectOptions(deviceIcons,d.icon)+'</select>')+'</div>'+
-      color.html+'<p id="form-error" class="warning" hidden></p>',
+      field('Icono','<select id="rename-device-icon">'+selectOptions(deviceIcons,d.icon)+'</select>')+
+      '<div class="device-preview" aria-hidden="true" data-tone="'+rowTone(color.value,row.value)+'">'+deviceLabel(d)+'</div>'+
+      color.html+row.html+'</div><p id="form-error" class="warning" hidden></p>',
       [{label:'Cancelar'},{label:'Guardar',className:'primary',run:()=>{
         const name=$('#rename-device').value.trim();
         if(!name){formError('Escribe un nombre.');return;}
-        d.name=name;d.icon=$('#rename-device-icon').value;color.apply();
+        d.name=name;d.icon=$('#rename-device-icon').value;color.apply();row.apply();
         persist();closeModal();render();toast('Nombre, icono y color actualizados.');
-      }}],()=>color.bind(()=>$('.device-appearance').setAttribute('data-tone',color.value)));
+      }}],()=>{
+        const name=$('#rename-device'),icon=$('#rename-device-icon'),preview=$('.device-preview');
+        const update=()=>{
+          $('.device-appearance').setAttribute('data-tone',color.value);
+          preview.setAttribute('data-tone',rowTone(color.value,row.value));
+          $('.device-icon',preview).setAttribute('data-tone',color.value);
+        };
+        name.addEventListener('input',()=>{$('strong',preview).textContent=name.value.trim()||d.name;},{signal:modalAbort.signal});
+        icon.addEventListener('change',()=>{$('.device-icon',preview).innerHTML=glyph(icon.value);},{signal:modalAbort.signal});
+        color.bind(update);row.bind(update);
+      });
   }
   function renameEmitter(e) {
     const icon=colorChoices(e,'iconColor'),row=colorChoices(e,'rowColor');
@@ -1117,7 +1133,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
         const input=$('#emitter-name'),header=$('.emitter-preview .emitter-header');
         const update=()=>{
           $('.emitter-title',header).setAttribute('data-tone',icon.value);
-          header.setAttribute('data-tone',row.value==='icon'?icon.value:row.value);
+          header.setAttribute('data-tone',rowTone(icon.value,row.value));
         };
         input.addEventListener('input',()=>{$('h2',header).textContent=input.value.trim()||e.name;},{signal:modalAbort.signal});
         icon.bind(update);row.bind(update);

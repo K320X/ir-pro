@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.6.0
 
 - Compact and center the transmitter list with distinct headers, inline model names and one row per remote. Keep the menu close to each name on desktop and use the available width on mobile.
-- Preview and save icon colors for transmitters and remotes. Give each transmitter a soft header tint or match it to its icon. Existing installations retain the theme color and neutral headers until customized.
+- Preview the icon and background colors of each transmitter and remote before saving. Choose a separate background, match it to the icon or keep it neutral. Remote rows use a subtler tint than transmitter headers.
+- Keep existing colors, learned signals and automation entities when updating. Duplicated remotes inherit the original colors and can be customized independently.
 
 ## 1.5.0
 

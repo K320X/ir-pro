@@ -17,7 +17,7 @@ const extract=name=>{
   assert.ok(start>=0&&end>start,'Controller function '+name+' is present');
   return source.slice(start,end);
 };
-const renderCode=['renderRemote','emitterHeading','renderHome','render','clearActionError','handleActionError'].map(extract).join('\n');
+const renderCode=['renderRemote','rowTone','deviceLabel','emitterHeading','renderHome','render','clearActionError','handleActionError'].map(extract).join('\n');
 let warningCount=0,actionErrorCount=0,html='';
 const app={
   set innerHTML(value){html=value;warningCount=0;actionErrorCount=0;},
@@ -39,7 +39,7 @@ vm.runInContext('render();',context);assert.equal(warningCount,1);
 // whose visible label is hidden in narrow panels. Model names are user data.
 context.model.emitters=[
   {id:'living',name:'IR <sala>',model:'RM4 mini',iconColor:'blue',rowColor:'icon',devices:[
-    {id:'tv',name:'TV & audio',icon:'remote',iconColor:'violet'},{id:'ac',name:'Split',icon:'air-vent'}
+    {id:'tv',name:'TV & audio',icon:'remote',iconColor:'violet',rowColor:'icon'},{id:'ac',name:'Split',icon:'air-vent'}
   ]},
   {id:'office',name:'IR oficina',model:'',receiverId:'',devices:[]}
 ];
@@ -52,6 +52,7 @@ for(const language of ['es','en']){
   assert.deepEqual([...html.matchAll(/data-open="([^"]+)"/g)].map(match=>match[1]),['tv','ac']);
   assert.match(html,/IR &lt;sala&gt;<\/h2>.*RM4 mini/);
   assert.match(html,/TV &amp; audio/);
+  assert.deepEqual([...html.matchAll(/class="device-item" data-tone="([^"]+)"/g)].map(match=>match[1]),['violet','neutral']);
   assert.deepEqual([...html.matchAll(/class="device-icon" data-tone="([^"]+)"/g)].map(match=>match[1]),['violet','theme']);
   assert.match(html,/class="emitter-header" data-tone="blue"><div class="emitter-title" data-tone="blue"/);
   assert.match(html,/class="emitter-header" data-tone="neutral"><div class="emitter-title" data-tone="theme"/);
@@ -151,7 +152,7 @@ const creationContext={uid:randomUUID,copy:structuredClone,independentStateEffec
 creationContext.modalFoot={lastElementChild:{}};
 creationContext.startSetup=(emitter,d)=>{assert.equal(emitter,creationEmitter);creationContext.guided=d;};
 vm.createContext(withLocale(creationContext));
-vm.runInContext(factoryOptions+'\n'+['selectOptions','field'].map(name=>source.split('\n').find(line=>line.trimStart().startsWith('const '+name+' ='))).join('\n')+'\n'+constructors+'\n'+['newDevice','colorChoices','renameDevice','emitterHeading','renameEmitter'].map(extract).join('\n'),creationContext);
+vm.runInContext(factoryOptions+'\n'+['selectOptions','field'].map(name=>source.split('\n').find(line=>line.trimStart().startsWith('const '+name+' ='))).join('\n')+'\n'+constructors+'\n'+['newDevice','colorChoices','rowTone','deviceLabel','renameDevice','emitterHeading','renameEmitter'].map(extract).join('\n'),creationContext);
 for(const [index,icon] of ['air-vent','wind','tv'].entries()){
   creationFields.set('#new-device-name',input('Nuevo '+index));creationFields.set('#new-device-icon',input('air-vent'));creationFields.set('#template-description',input());
   vm.runInContext('newDevice("creation-emitter")',creationContext);
@@ -176,34 +177,49 @@ const existingTV=creationEmitter.devices.at(-1),existingPower=existingTV.rows[0]
 existingPower.entity='switch.tv_salon';existingPower.signal_refs={on:'existing-on',off:'existing-off'};existingPower.signals={on:true,off:true};existingPower.activeSide=1;
 const existingTVBefore=structuredClone(existingTV),wireBeforeRename=exportModel(creationContext.model);
 creationContext.d=existingTV;creationFields.set('#rename-device',input('TV renombrada'));creationFields.set('#rename-device-icon',input('air-vent'));
-for(const key of ['#iconColor','.device-appearance','.tone-name'])creationFields.set(key,input());
+creationContext.glyph=renderIcon;
+for(const key of ['#iconColor','#rowColor','.device-appearance','.device-preview','.device-icon','strong','.tone-name'])creationFields.set(key,input());
 vm.runInContext('renameDevice(d)',creationContext);assert.equal(deviceDialog.title,'Nombre, icono y color');
 assert.equal((deviceDialog.body.match(/name="iconColor"/g)||[]).length,8);
+assert.equal((deviceDialog.body.match(/name="rowColor"/g)||[]).length,10);
+assert.match(deviceDialog.body,/value="neutral"[^>]+ checked>/);
 assert.match(deviceDialog.body,/value="theme"[^>]+ checked>/);
 const chooseColor=(value,key='#iconColor')=>creationFields.get(key).listeners.change({target:{value}});
+const previewTone=selector=>creationFields.get(selector).attributes['data-tone'];
+creationFields.get('#rename-device').listeners.input();
+creationFields.get('#rename-device-icon').listeners.change();
+assert.equal(creationFields.get('strong').textContent,'TV renombrada');
+assert.equal(creationFields.get('.device-icon').innerHTML,renderIcon('air-vent'));
+chooseColor('icon','#rowColor');
 chooseColor('violet');
-assert.equal(creationFields.get('.device-appearance').attributes['data-tone'],'violet');
+assert.equal(previewTone('.device-appearance'),'violet');
 assert.equal(creationFields.get('.tone-name').textContent,'Violeta');
+assert.equal(previewTone('.device-preview'),'violet');
+chooseColor('blue','#rowColor');
+assert.equal(previewTone('.device-preview'),'blue');
+assert.equal(previewTone('.device-icon'),'violet');
 assert.deepEqual(JSON.parse(JSON.stringify(existingTV)),existingTVBefore,'Selecting a swatch only edits the draft');
 assert.equal(creationSaves,3);
 deviceDialog.buttons.find(button=>button.label==='Guardar').run();
-const expectedTV={...existingTVBefore,name:'TV renombrada',icon:'air-vent',iconColor:'violet'};assert.deepEqual(JSON.parse(JSON.stringify(existingTV)),expectedTV);
+const expectedTV={...existingTVBefore,name:'TV renombrada',icon:'air-vent',iconColor:'violet',rowColor:'blue'};assert.deepEqual(JSON.parse(JSON.stringify(existingTV)),expectedTV);
 const wireAfterRename=exportModel(creationContext.model),oldWireTV=wireBeforeRename.emitters[0].devices.at(-1),newWireTV=wireAfterRename.emitters[0].devices.at(-1);
 assert.deepEqual(newWireTV.functions,oldWireTV.functions);assert.deepEqual(newWireTV.layout,oldWireTV.layout);assert.deepEqual(newWireTV.studio.rows,oldWireTV.studio.rows);assert.equal(newWireTV.studio.type,'simple');
 assert.equal(importModel(wireAfterRename).emitters[0].devices.at(-1).iconColor,'violet');
+assert.equal(importModel(wireAfterRename).emitters[0].devices.at(-1).rowColor,'blue');
+assert.equal(wireAfterRename.emitters[0].devices[0].rowColor,undefined);
 assert.equal(wireAfterRename.emitters[0].devices[0].iconColor,undefined);
 vm.runInContext('renameDevice(d)',creationContext);
 assert.match(deviceDialog.body,/value="violet"[^>]+ checked>/);
-chooseColor('theme');deviceDialog.buttons.find(button=>button.label==='Guardar').run();
+assert.match(deviceDialog.body,/value="blue"[^>]+ checked>/);
+chooseColor('neutral','#rowColor');chooseColor('theme');deviceDialog.buttons.find(button=>button.label==='Guardar').run();
+assert.equal(exportModel(creationContext.model).emitters[0].devices.at(-1).rowColor,'neutral');
 assert.equal(exportModel(creationContext.model).emitters[0].devices.at(-1).iconColor,'theme');
-creationContext.glyph=renderIcon;
 creationFields.set('#emitter-name',input('Estudio'));
 for(const key of ['#rowColor','.emitter-preview .emitter-header','.emitter-title','h2'])creationFields.set(key,input());
 const beforeColors=exportModel(creationContext.model).emitters[0];
 vm.runInContext('renameEmitter(model.emitters[0])',creationContext);
 assert.equal(deviceDialog.title,'Cambiar nombre y color');
 assert.match(deviceDialog.body,/value="neutral"[^>]+ checked>/);
-const previewTone=selector=>creationFields.get(selector).attributes['data-tone'];
 creationFields.get('#emitter-name').listeners.input();
 assert.equal(creationFields.get('h2').textContent,'Estudio');
 chooseColor('violet');

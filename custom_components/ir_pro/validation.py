@@ -34,13 +34,11 @@ def _fail(message: str) -> None:
     raise IRProError("invalid_model", message)
 
 
-def _appearance(raw: dict, previous: dict, *, emitter: bool = False) -> dict:
+def _appearance(raw: dict, previous: dict) -> dict:
     """Keep colors omitted by older panels. Explicit defaults clear the override."""
     colors = {}
     for key, default, choices in (("iconColor", "theme", ICON_COLORS),
                                   ("rowColor", "neutral", ROW_COLORS)):
-        if key == "rowColor" and not emitter:
-            continue
         value = raw.get(key, previous.get(key, default))
         if not isinstance(value, str) or value not in choices:
             _fail("El color seleccionado no es válido.")
@@ -157,7 +155,7 @@ def validate_model(
                    "name": _text(raw_emitter.get("name"), "El nombre del emisor"),
                    "model": _text(raw_emitter.get("model", "Broadlink"), "El modelo", 150),
                    "devices": []}
-        emitter.update(_appearance(raw_emitter, old_emitter or {}, emitter=True))
+        emitter.update(_appearance(raw_emitter, old_emitter or {}))
         # Omitted by pre-1.5 panels. An empty string explicitly means send only.
         if "receiverId" in raw_emitter or (old_emitter and "receiverId" in old_emitter):
             receiver = raw_emitter.get("receiverId", (old_emitter or {}).get("receiverId"))

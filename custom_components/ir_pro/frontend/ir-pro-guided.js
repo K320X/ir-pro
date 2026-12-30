@@ -1,4 +1,4 @@
-import {controlledStateFields} from './ir-pro-model.js?v=1.5.0';
+import {controlledStateFields} from './ir-pro-model.js?v=1.6.0';
 
 const fanNames=['low','medium','high','speed_4','speed_5'];
 function groups(d){
