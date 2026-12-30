@@ -509,7 +509,22 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     if(list)mountStateList(d,list);
   }
   function renderHome() {
-    app.innerHTML=("<div class=\"page-head\"><div class=\"identity\"><div><h1>"+h("Emisores")+"</h1><p class=\"muted\">"+h("Tus mandos infrarrojos")+"</p></div></div><button class=\"btn primary\" data-add-emitter>")+glyph('plus')+(h("Añadir emisor")+"</button></div><div class=\"stack\">")+model.emitters.map(e=>'<section class="emitter-card"><div class="emitter-header"><div class="emitter-title">'+glyph('radio')+'<div><h2>'+esc(e.name)+'</h2><span class="muted small">'+esc(e.model)+(e.receiverId===''?' · '+h('Solo emitir'):'')+'</span></div></div><div class="device-actions"><button class="btn text" data-add-device="'+esc(e.id)+'">'+glyph('plus')+(h("Añadir dispositivo")+"</button><button class=\"icon-btn\" data-emitter-menu=\"")+esc(e.id)+'"'+attr('aria-label','Opciones de {name}',{name:e.name})+'>'+glyph('more')+'</button></div></div><div class="device-list">'+(e.devices.length?e.devices.map(d=>'<div class="device-item"><button class="device-open" data-open="'+esc(d.id)+'"><span class="device-icon">'+glyph(d.icon)+'</span><span class="device-info"><strong>'+esc(d.name)+("</strong><span class=\"muted small\">"+h("Mando")+"</span></span></button><button class=\"icon-btn\" data-device-menu=\"")+esc(d.id)+'"'+attr('aria-label','Opciones de {name}',{name:d.name})+'>'+glyph('more')+'</button></div>').join(''):("<p class=\"muted\">"+h("Añade tu primer dispositivo.")+"</p>"))+'</div></section>').join('')+'</div>';
+    app.innerHTML='<div class="page-head emitters-head"><h1>'+h('Emisores')+'</h1>'+
+      '<button class="btn primary" data-add-emitter>'+glyph('plus')+h('Añadir emisor')+'</button></div>'+
+      '<div class="emitter-list">'+model.emitters.map(e=>{
+        const details=[esc(e.model),e.receiverId===''?h('Solo emitir'):''].filter(Boolean).join(' · ');
+        return '<section class="emitter-card"><div class="emitter-header">'+
+          '<div class="emitter-title">'+glyph('radio')+'<div class="emitter-identity"><h2>'+esc(e.name)+'</h2>'+
+          (details?'<span class="muted small">'+details+'</span>':'')+'</div></div>'+
+          '<div class="device-actions"><button class="btn text" data-add-device="'+esc(e.id)+'"'+
+          attr('aria-label','Añadir dispositivo a {name}',{name:e.name})+'>'+glyph('plus')+h('Añadir dispositivo')+'</button>'+
+          '<button class="icon-btn" data-emitter-menu="'+esc(e.id)+'"'+attr('aria-label','Opciones de {name}',{name:e.name})+'>'+glyph('more')+'</button></div></div>'+
+          '<div class="device-list">'+(e.devices.length?e.devices.map(d=>
+            '<div class="device-item"><button class="device-open" data-open="'+esc(d.id)+'">'+
+            '<span class="device-icon">'+glyph(d.icon)+'</span><strong>'+esc(d.name)+'</strong></button>'+
+            '<button class="icon-btn" data-device-menu="'+esc(d.id)+'"'+attr('aria-label','Opciones de {name}',{name:d.name})+'>'+glyph('more')+'</button></div>'
+          ).join(''):'<p class="muted">'+h('Añade tu primer dispositivo.')+'</p>')+'</div></section>';
+      }).join('')+'</div>';
   }
   function render() {
     if(view!=='home'&&!selected())view='home';

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Compact the transmitter list with distinct headers, inline model names and one row per remote. Keep device actions within reach on narrow screens.
+
 ## 1.5.0
 
 - Add local learning and sending for compatible Tuya Wi-Fi / Smart Life remotes, Tasmota-IR over MQTT and Xiaomi Mi IR. Check signal compatibility before saving or copying and require explicit selection of Tasmota hardware.

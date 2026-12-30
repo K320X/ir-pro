@@ -35,6 +35,30 @@ vm.runInContext('render();',context);
 assert.equal(context.view,'home');assert.equal(warningCount,1);assert.match(html,/Emisores/);assert.match(html,/Recargar panel/);
 vm.runInContext('render();',context);assert.equal(warningCount,1);
 
+// Compact home rows keep every independent action, including the add button
+// whose visible label is hidden in narrow panels. Model names are user data.
+context.model.emitters=[
+  {id:'living',name:'IR <sala>',model:'RM4 mini',devices:[
+    {id:'tv',name:'TV & audio',icon:'remote'},{id:'ac',name:'Split',icon:'air-vent'}
+  ]},
+  {id:'office',name:'IR oficina',model:'',receiverId:'',devices:[]}
+];
+for(const language of ['es','en']){
+  context.locale.setLanguage(language);
+  vm.runInContext('renderHome();',context);
+  assert.equal((html.match(/data-add-device=/g)||[]).length,2);
+  assert.equal((html.match(/data-emitter-menu=/g)||[]).length,2);
+  assert.equal((html.match(/data-device-menu=/g)||[]).length,2);
+  assert.deepEqual([...html.matchAll(/data-open="([^"]+)"/g)].map(match=>match[1]),['tv','ac']);
+  assert.match(html,/IR &lt;sala&gt;<\/h2>.*RM4 mini/);
+  assert.match(html,/TV &amp; audio/);
+  assert.ok(html.includes('aria-label="'+(language==='es'?'Añadir dispositivo a':'Add device to')+' IR &lt;sala&gt;"'));
+  assert.ok(html.includes('>'+context.locale.t('Solo emitir')+'<'));
+  assert.ok(html.includes('>'+context.locale.t('Añade tu primer dispositivo.')+'<'));
+  assert.doesNotMatch(html,/> · |>(Mando|Remote|Tus mandos infrarrojos|Your infrared remotes)</);
+}
+context.locale.setLanguage('es');
+
 // Existing remote failures and repeated HA updates keep the same single alert.
 const remote={id:'existing',name:'Split salón',type:'simple',icon:'remote',rows:[]};
 context.model={emitters:[{id:'emitter',name:'IR salón',model:'RM4 mini',devices:[remote]}],selected:remote.id};context.view='remote';
