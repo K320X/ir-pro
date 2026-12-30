@@ -55,6 +55,42 @@ class ValidationTests(unittest.TestCase):
         with self.assertRaises(self.error):
             self.validate_candidate(candidate, current)
 
+    def test_emitter_colors_are_independent_and_survive_legacy_saves(self):
+        baseline, _ = self.validate_candidate(model_fixture())
+        for tone in ("theme", "icon", "green"):
+            candidate = deepcopy(baseline)
+            candidate["emitters"][0].update(iconColor="pink", rowColor=tone)
+            current, _ = self.validate_candidate(candidate, baseline)
+            self.assertEqual(current, candidate)
+            legacy_save, _ = self.validate_candidate(baseline, current)
+            self.assertEqual(legacy_save, current)
+            candidate["emitters"][0].update(iconColor="theme", rowColor="neutral")
+            reset, _ = self.validate_candidate(candidate, current)
+            self.assertEqual(reset, baseline)
+        for key, invalid in (("iconColor", "icon"), ("iconColor", "neutral"),
+                             ("rowColor", []), ("rowColor", "other")):
+            with self.subTest(key=key, invalid=invalid), self.assertRaises(self.error):
+                candidate = deepcopy(baseline)
+                candidate["emitters"][0][key] = invalid
+                self.validate_candidate(candidate, baseline)
+
+    def test_device_color_is_optional_validated_and_preserved_for_old_panels(self):
+        baseline, _ = self.validate_candidate(model_fixture())
+        for color in ("blue", "violet", "pink", "coral", "amber", "lime", "green"):
+            candidate = deepcopy(baseline)
+            candidate["emitters"][0]["devices"][0]["iconColor"] = color
+            current, _ = self.validate_candidate(candidate, baseline)
+            self.assertEqual(current, candidate)
+            legacy_save, _ = self.validate_candidate(baseline, current)
+            self.assertEqual(legacy_save, current)
+            candidate["emitters"][0]["devices"][0]["iconColor"] = "theme"
+            reset, _ = self.validate_candidate(candidate, current)
+            self.assertEqual(reset, baseline)
+        for invalid in ("", "unknown", "#abcdef", None, 1, [], {}):
+            with self.subTest(invalid=invalid), self.assertRaises(self.error):
+                candidate["emitters"][0]["devices"][0]["iconColor"] = invalid
+                self.validate_candidate(candidate, baseline)
+
     def test_cannot_move_existing_device_between_emitters(self):
         current = model_fixture()
         candidate = deepcopy(current)

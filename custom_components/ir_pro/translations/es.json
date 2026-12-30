@@ -120,6 +120,9 @@
     "device_icon": {
       "message": "El icono del dispositivo no es válido."
     },
+    "appearance_color": {
+      "message": "El color seleccionado no es válido."
+    },
     "function_style": {
       "message": "El icono o el color de la función no es válido."
     },

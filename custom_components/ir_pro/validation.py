@@ -16,6 +16,8 @@ ICONS = {
 }
 ICONS |= STUDIO_ICONS
 DEVICE_ICONS = {"air-vent", "tv", "fan", "remote", "wind", "light"}
+ICON_COLORS = {"theme", "blue", "violet", "pink", "coral", "amber", "lime", "green"}
+ROW_COLORS = ICON_COLORS | {"neutral", "icon"}
 IDENTIFIER = re.compile(r"^[a-zA-Z0-9_-]{1,128}$")
 ENTITY = re.compile(r"^(button|switch)\.[a-z0-9_]{1,240}$")
 COLOR = re.compile(r"^#[a-fA-F0-9]{6}$")
@@ -30,6 +32,21 @@ def signal_is_learned(record: dict) -> bool:
 
 def _fail(message: str) -> None:
     raise IRProError("invalid_model", message)
+
+
+def _appearance(raw: dict, previous: dict, *, emitter: bool = False) -> dict:
+    """Keep colors omitted by older panels. Explicit defaults clear the override."""
+    colors = {}
+    for key, default, choices in (("iconColor", "theme", ICON_COLORS),
+                                  ("rowColor", "neutral", ROW_COLORS)):
+        if key == "rowColor" and not emitter:
+            continue
+        value = raw.get(key, previous.get(key, default))
+        if not isinstance(value, str) or value not in choices:
+            _fail("El color seleccionado no es válido.")
+        if value != default:
+            colors[key] = value
+    return colors
 
 
 def _text(value: Any, label: str, limit: int = 100) -> str:
@@ -140,6 +157,7 @@ def validate_model(
                    "name": _text(raw_emitter.get("name"), "El nombre del emisor"),
                    "model": _text(raw_emitter.get("model", "Broadlink"), "El modelo", 150),
                    "devices": []}
+        emitter.update(_appearance(raw_emitter, old_emitter or {}, emitter=True))
         # Omitted by pre-1.5 panels. An empty string explicitly means send only.
         if "receiverId" in raw_emitter or (old_emitter and "receiverId" in old_emitter):
             receiver = raw_emitter.get("receiverId", (old_emitter or {}).get("receiverId"))
@@ -157,6 +175,8 @@ def validate_model(
                 _fail("El icono del dispositivo no es válido.")
             device = {"id": device_id, "name": _text(raw_device.get("name"), "El nombre del dispositivo"),
                       "icon": icon, "functions": []}
+            previous_device = old_devices.get(device_id, (None, {}))[1]
+            device.update(_appearance(raw_device, previous_device))
             for raw_function in _items(raw_device.get("functions"), 200):
                 if not isinstance(raw_function, dict):
                     _fail("Hay una función no válida.")
@@ -225,7 +245,7 @@ def validate_model(
                     function["state_effect"] = effect
                 device["functions"].append(function)
             device["layout"] = _layout(raw_device.get("layout"), [f["key"] for f in device["functions"]], device_id)
-            previous_studio = old_devices.get(device_id, (None, {}))[1].get("studio")
+            previous_studio = previous_device.get("studio")
             if "studio" in raw_device:
                 device["studio"] = validate_studio(raw_device["studio"], device["functions"], ICONS, previous_studio, loading=loading)
             elif previous_studio is not None:

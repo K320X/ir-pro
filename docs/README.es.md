@@ -42,6 +42,10 @@ Por ejemplo, puedes vincular modo, temperatura, ventilador y encendido a los **A
 - **Pantallas:** muestran los ajustes estimados y permiten adaptar su tamaño. Si el dispositivo de Home Assistant del emisor publica temperatura o humedad, aparecen también sus lecturas disponibles como mediciones de ambiente. Si no hay una lectura válida, se omite.
 - **Diseños iniciales:** proporcionan mandos de aire acondicionado y televisión que puedes modificar o eliminar. Solo se aplican al crear el dispositivo; cambiar después su icono no reemplaza sus controles.
 
+Para distinguir los mandos en **Emisores**, abre los tres puntos del mando y elige **Cambiar nombre, icono y color**. Pulsa un color para ver cómo queda el icono y después pulsa **Guardar**. Para volver al color de Home Assistant, elige **Color del tema**. Si duplicas el mando, la copia conserva el color y puedes cambiarlo por separado.
+
+En los tres puntos del emisor, elige **Cambiar nombre y color** para ajustar por separado el icono y la cabecera. **Como el icono** aplica un tono suave que sigue al icono. **Neutro** recupera el fondo original. Los mandos de debajo mantienen sus propios colores.
+
 La interfaz sigue el idioma del usuario de Home Assistant. Está disponible en **español e inglés**, con inglés como alternativa para los idiomas aún no traducidos. Los números se adaptan al idioma. Tus nombres, etiquetas e identificadores de entidad no se traducen ni se renombran automáticamente.
 
 ### Configurar un aire acondicionado nuevo

@@ -42,6 +42,10 @@ For example, an air conditioner can use **Remote settings** for mode, temperatur
 - **Displays** show the estimated remote settings at a configurable size. If the transmitter publishes temperature or humidity sensors on its Home Assistant device, their available readings appear separately as room measurements. Missing or unavailable readings are simply omitted.
 - **Starting layouts** provide editable air conditioner and television remotes. They are applied only when creating a device; changing an existing icon never replaces its controls.
 
+To distinguish remotes in the transmitter list, open the remote’s three-dot menu and select **Change name, icon and color**. Choose a color to preview it, then select **Save**. Choose **Theme color** to follow Home Assistant again. A copy starts with the same color and can be edited independently.
+
+Open the transmitter’s three-dot menu and choose **Change name and color** to set its icon and header separately. **Match icon** adds a soft tint that follows the icon. **Neutral** restores the original header. Neither setting changes the remotes below.
+
 The interface follows the Home Assistant user's language: **English and Spanish** are available, with English as the fallback. Number formatting follows the selected interface language. Your remote names, labels and entity IDs are not translated or renamed automatically.
 
 ### Set up a new air conditioner

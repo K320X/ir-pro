@@ -500,7 +500,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
   function renderRemote() {
     const d=selected();if(!d){view='home';renderHome();return;}
     const e=emitterFor(d.id);
-    app.innerHTML='<div class="remote-header"><div class="remote-navigation"><button class="btn text" data-home>'+glyph('arrow-left')+(h("Emisores")+"</button><span class=\"muted remote-emitter\">")+esc(e?.name||'')+'</span></div><div class="page-head remote-head"><div class="identity"><div><h1>'+esc(d.name)+'</h1></div></div><div class="page-actions">'+(editing?'<button class="btn text" data-device-settings>'+glyph('pencil')+(h("Nombre e icono")+"</button>"):'')+'<button class="btn'+(editing?' primary':'')+'" data-edit>'+glyph(editing?'check':'settings')+h(editing?'Listo':'Editar mando')+'</button></div></div></div>'+
+    app.innerHTML='<div class="remote-header"><div class="remote-navigation"><button class="btn text" data-home>'+glyph('arrow-left')+(h("Emisores")+"</button><span class=\"muted remote-emitter\">")+esc(e?.name||'')+'</span></div><div class="page-head remote-head"><div class="identity"><div><h1>'+esc(d.name)+'</h1></div></div><div class="page-actions">'+(editing?'<button class="btn text" data-device-settings>'+glyph('pencil')+(h("Nombre, icono y color")+"</button>"):'')+'<button class="btn'+(editing?' primary':'')+'" data-edit>'+glyph(editing?'check':'settings')+h(editing?'Listo':'Editar mando')+'</button></div></div></div>'+
       (editing?'<div class="editor-note">'+glyph('move')+("<span>"+h("Arrastra los botones para colocarlos. Pulsa un elemento para editarlo.")+"</span></div>"):'')+
       '<div class="remote-canvas'+(editing?' editing':'')+'">'+d.rows.map((r,index)=>'<section class="layout-row'+(editing?' edit-area':'')+'" data-row="'+esc(r.id)+'" data-height="'+r.height+'" style="--level:'+r.height+'">'+(editing?rowTools(r,index):'')+
       (r.type==='display'?'<div class="display-preview">'+displayHTML(d,r)+'</div>':'<div class="row-grid" style="--cols:'+r.columns+';--level:'+r.height+'">'+r.cells.map((b,i)=>buttonHTML(d,b,r,i)).join('')+'</div>')+'</section>').join('')+
@@ -508,20 +508,24 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
     const list=app.querySelector('[data-state-list]');
     if(list)mountStateList(d,list);
   }
+  function emitterHeading(e,actions='') {
+    const details=[esc(e.model),e.receiverId===''?h('Solo emitir'):''].filter(Boolean).join(' · ');
+    const icon=e.iconColor||'theme',tone=e.rowColor==='icon'?icon:e.rowColor||'neutral';
+    return '<div class="emitter-header" data-tone="'+esc(tone)+'">'+
+      '<div class="emitter-title" data-tone="'+esc(icon)+'">'+glyph('radio')+'<div class="emitter-identity"><h2>'+esc(e.name)+'</h2>'+
+      (details?'<span class="muted small">'+details+'</span>':'')+'</div></div>'+actions+'</div>';
+  }
   function renderHome() {
     app.innerHTML='<div class="page-head emitters-head"><h1>'+h('Emisores')+'</h1>'+
       '<button class="btn primary" data-add-emitter>'+glyph('plus')+h('Añadir emisor')+'</button></div>'+
       '<div class="emitter-list">'+model.emitters.map(e=>{
-        const details=[esc(e.model),e.receiverId===''?h('Solo emitir'):''].filter(Boolean).join(' · ');
-        return '<section class="emitter-card"><div class="emitter-header">'+
-          '<div class="emitter-title">'+glyph('radio')+'<div class="emitter-identity"><h2>'+esc(e.name)+'</h2>'+
-          (details?'<span class="muted small">'+details+'</span>':'')+'</div></div>'+
-          '<div class="device-actions"><button class="btn text" data-add-device="'+esc(e.id)+'"'+
+        const actions='<div class="device-actions"><button class="btn text" data-add-device="'+esc(e.id)+'"'+
           attr('aria-label','Añadir dispositivo a {name}',{name:e.name})+'>'+glyph('plus')+h('Añadir dispositivo')+'</button>'+
-          '<button class="icon-btn" data-emitter-menu="'+esc(e.id)+'"'+attr('aria-label','Opciones de {name}',{name:e.name})+'>'+glyph('more')+'</button></div></div>'+
+          '<button class="icon-btn" data-emitter-menu="'+esc(e.id)+'"'+attr('aria-label','Opciones de {name}',{name:e.name})+'>'+glyph('more')+'</button></div>';
+        return '<section class="emitter-card">'+emitterHeading(e,actions)+
           '<div class="device-list">'+(e.devices.length?e.devices.map(d=>
             '<div class="device-item"><button class="device-open" data-open="'+esc(d.id)+'">'+
-            '<span class="device-icon">'+glyph(d.icon)+'</span><strong>'+esc(d.name)+'</strong></button>'+
+            '<span class="device-icon" data-tone="'+esc(d.iconColor||'theme')+'">'+glyph(d.icon)+'</span><strong>'+esc(d.name)+'</strong></button>'+
             '<button class="icon-btn" data-device-menu="'+esc(d.id)+'"'+attr('aria-label','Opciones de {name}',{name:d.name})+'>'+glyph('more')+'</button></div>'
           ).join(''):'<p class="muted">'+h('Añade tu primer dispositivo.')+'</p>')+'</div></section>';
       }).join('')+'</div>';
@@ -1054,8 +1058,70 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
   }
 
   function formError(message,params={}) {const element=$('#form-error');if(element){if(message&&typeof message==='object')bindError(element,message,typeof params==='string'?params:'No se ha podido completar la operación.');else{element.removeAttribute('data-ir-error');bindText(element,message,params);}element.hidden=false;}}
+  function colorChoices(target,key) {
+    const row=key==='rowColor',fallback=row?'neutral':'theme';
+    const palette=[
+      ['theme','Color del tema'],['blue','Azul'],['violet','Violeta'],['pink','Rosa'],
+      ['coral','Coral'],['amber','Ámbar'],['lime','Lima'],['green','Verde']
+    ];
+    const special=row?[['neutral','Neutro'],['icon','Como el icono']]:[];
+    const colors=new Map([...palette,...special]);
+    let selected=colors.has(target[key])?target[key]:fallback;
+    const choice=([value,name],text=false)=>
+      '<label data-tone="'+value+'"'+attr('title',name)+'>'+
+      '<input type="radio" name="'+key+'" value="'+value+'"'+attr('aria-label',name)+(value===selected?' checked':'')+'>'+
+      '<span aria-hidden="true">'+(text?h(name):'')+'</span></label>';
+    return {
+      get value(){return selected;},
+      html:'<fieldset id="'+key+'" class="color-palette"><legend>'+h(row?'Color de la fila':'Color del icono')+
+        '<span class="tone-name" aria-hidden="true">'+h(colors.get(selected))+'</span></legend>'+
+        '<div class="swatches">'+palette.map(item=>choice(item)).join('')+'</div>'+
+        (row?'<div class="tone-options">'+special.map(item=>choice(item,true)).join('')+'</div>':'')+'</fieldset>',
+      bind(preview){
+        const group=$('#'+key);
+        group.addEventListener('change',event=>{
+          if(!colors.has(event.target.value))return;
+          selected=event.target.value;
+          bindText($('.tone-name',group),colors.get(selected));
+          preview();
+        },{signal:modalAbort.signal});
+      },
+      apply(){if(selected!==(target[key]||fallback))target[key]=selected;}
+    };
+  }
   function renameDevice(d) {
-    showModal('Nombre e icono',field('Nombre del dispositivo','<input id="rename-device" maxlength="70" value="'+esc(d.name)+'">')+field('Icono','<select id="rename-device-icon">'+selectOptions(deviceIcons,d.icon)+'</select>')+'<p id="form-error" class="warning" hidden></p>',[{label:'Cancelar'},{label:'Guardar',className:'primary',run:()=>{const name=$('#rename-device').value.trim();if(!name){formError('Escribe un nombre.');return;}d.name=name;d.icon=$('#rename-device-icon').value;persist();closeModal();render();toast('Nombre e icono actualizados.');}}]);
+    const color=colorChoices(d,'iconColor');
+    showModal('Nombre, icono y color',
+      field('Nombre del dispositivo','<input id="rename-device" maxlength="70" value="'+esc(d.name)+'">')+
+      '<div class="device-appearance" data-tone="'+color.value+'">'+
+      field('Icono','<select id="rename-device-icon">'+selectOptions(deviceIcons,d.icon)+'</select>')+'</div>'+
+      color.html+'<p id="form-error" class="warning" hidden></p>',
+      [{label:'Cancelar'},{label:'Guardar',className:'primary',run:()=>{
+        const name=$('#rename-device').value.trim();
+        if(!name){formError('Escribe un nombre.');return;}
+        d.name=name;d.icon=$('#rename-device-icon').value;color.apply();
+        persist();closeModal();render();toast('Nombre, icono y color actualizados.');
+      }}],()=>color.bind(()=>$('.device-appearance').setAttribute('data-tone',color.value)));
+  }
+  function renameEmitter(e) {
+    const icon=colorChoices(e,'iconColor'),row=colorChoices(e,'rowColor');
+    showModal('Cambiar nombre y color',
+      field('Nombre del emisor','<input id="emitter-name" maxlength="70" value="'+esc(e.name)+'">')+
+      '<div class="emitter-preview" aria-hidden="true">'+emitterHeading(e)+'</div>'+
+      icon.html+row.html+'<p id="form-error" class="warning" hidden></p>',
+      [{label:'Cancelar'},{label:'Guardar',className:'primary',run:()=>{
+        const name=$('#emitter-name').value.trim();
+        if(!name){formError('Escribe un nombre.');return;}
+        e.name=name;icon.apply();row.apply();persist();closeModal();render();
+      }}],()=>{
+        const input=$('#emitter-name'),header=$('.emitter-preview .emitter-header');
+        const update=()=>{
+          $('.emitter-title',header).setAttribute('data-tone',icon.value);
+          header.setAttribute('data-tone',row.value==='icon'?icon.value:row.value);
+        };
+        input.addEventListener('input',()=>{$('h2',header).textContent=input.value.trim()||e.name;},{signal:modalAbort.signal});
+        icon.bind(update);row.bind(update);
+      });
   }
   function confirmDelete(title,message,run) {
     const description=typeof message==='object'?h(message.source,message.params):h(message);
@@ -1083,7 +1149,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
   }
   function deviceMenu(id) {
     const d=model.emitters.flatMap(e=>e.devices).find(v=>v.id===id);if(!d)return;
-    showModal({userText:d.name},'<div class="modal-options"><button class="option" data-menu-action="edit">'+glyph('settings')+(h("Editar mando")+"</button><button class=\"option\" data-menu-action=\"rename\">")+glyph('pencil')+(h("Cambiar nombre e icono")+"</button><button class=\"option\" data-menu-action=\"duplicate\">")+glyph('copy')+(h("Duplicar dispositivo")+"</button><button class=\"option\" data-menu-action=\"delete\">")+glyph('trash')+(h("Eliminar dispositivo")+"</button></div>"),[{label:'Cerrar'}],()=>{$$('[data-menu-action]',modalBody).forEach(b=>b.addEventListener('click',()=>{closeModal();if(b.dataset.menuAction==='edit'){model.selected=d.id;view='remote';editing=true;persist();render();}else if(b.dataset.menuAction==='rename')renameDevice(d);else if(b.dataset.menuAction==='duplicate')duplicateDevice(d);else confirmDelete('Eliminar dispositivo',{source:'Se eliminarán «{name}» y sus elementos de IR Pro.',params:{name:d.name}},()=>{const e=emitterFor(d.id);e.devices=e.devices.filter(v=>v.id!==d.id);if(model.selected===d.id){model.selected=e.devices[0]?.id || '';view='home';editing=false;}});},{signal:modalAbort.signal}));});
+    showModal({userText:d.name},'<div class="modal-options device-menu"><button class="option" data-menu-action="edit">'+glyph('settings')+(h("Editar mando")+"</button><button class=\"option\" data-menu-action=\"rename\">")+glyph('pencil')+(h("Cambiar nombre, icono y color")+"</button><button class=\"option\" data-menu-action=\"duplicate\">")+glyph('copy')+(h("Duplicar dispositivo")+"</button><button class=\"option\" data-menu-action=\"delete\">")+glyph('trash')+(h("Eliminar dispositivo")+"</button></div>"),[{label:'Cerrar'}],()=>{$$('[data-menu-action]',modalBody).forEach(b=>b.addEventListener('click',()=>{closeModal();if(b.dataset.menuAction==='edit'){model.selected=d.id;view='remote';editing=true;persist();render();}else if(b.dataset.menuAction==='rename')renameDevice(d);else if(b.dataset.menuAction==='duplicate')duplicateDevice(d);else confirmDelete('Eliminar dispositivo',{source:'Se eliminarán «{name}» y sus elementos de IR Pro.',params:{name:d.name}},()=>{const e=emitterFor(d.id);e.devices=e.devices.filter(v=>v.id!==d.id);if(model.selected===d.id){model.selected=e.devices[0]?.id || '';view='home';editing=false;}});},{signal:modalAbort.signal}));});
   }
   function receiverName(emitter) {
     if(!emitter?.receiverId||emitter.receiverId===emitter.sourceId)return emitter?.name;
@@ -1134,7 +1200,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
   }
   function emitterMenu(id) {
     const e=model.emitters.find(v=>v.id===id);if(!e)return;
-    const options=[['rename','pencil','Cambiar nombre'],['receiver','radio','Receptor para aprender'],['delete','trash','Eliminar emisor']];
+    const options=[['rename','pencil','Cambiar nombre y color'],['receiver','radio','Receptor para aprender'],['delete','trash','Eliminar emisor']];
     showModal({userText:e.name},'<div class="modal-options">'+options.map(([action,icon,label])=>
       '<button class="option" data-emitter-action="'+action+'">'+glyph(icon)+h(label)+'</button>').join('')+'</div>',[{label:'Cerrar'}],()=>{
       $$('[data-emitter-action]',modalBody).forEach(b=>b.addEventListener('click',()=>{
@@ -1144,9 +1210,7 @@ export function mountStudio(root,api,initial,isAdmin,openMenu,locale=createI18n(
           if(!source){toast('Emisor no disponible');return;}
           editReceiver(source,e);
         }else if(b.dataset.emitterAction==='rename'){
-          showModal('Cambiar nombre del emisor',field('Nombre del emisor','<input id="emitter-name" maxlength="70" value="'+esc(e.name)+'">')+'<p id="form-error" class="warning" hidden></p>',[{label:'Cancelar'},{label:'Guardar',className:'primary',run:()=>{
-            const value=$('#emitter-name').value.trim();if(!value){formError('Escribe un nombre.');return;}e.name=value;persist();closeModal();render();
-          }}]);
+          renameEmitter(e);
         }else confirmDelete('Eliminar emisor',{source:'Se eliminarán «{name}» y todos sus mandos de IR Pro.',params:{name:e.name}},()=>{model.emitters=model.emitters.filter(v=>v.id!==e.id);view='home';editing=false;});
       },{signal:modalAbort.signal}));
     });

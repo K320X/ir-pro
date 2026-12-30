@@ -52,6 +52,7 @@ MESSAGES = (
     ("saved_state_changed", "El estado guardado ha cambiado. Recarga el mando antes de enviarlo.", "The saved state changed. Reload the remote before sending it."),
     ("saved_state_entity", "El estado guardado no corresponde a una entidad button de este mando.", "The saved state does not belong to a button entity of this remote."),
     ("device_icon", "El icono del dispositivo no es válido.", "The device icon is invalid."),
+    ("appearance_color", "El color seleccionado no es válido.", "The selected color is invalid."),
     ("function_style", "El icono o el color de la función no es válido.", "The function icon or color is invalid."),
     ("editor_style", "El icono o el color del editor no son válidos.", "The editor icon or color is invalid."),
     ("editor_id", "El identificador del editor no es válido.", "The editor identifier is invalid."),

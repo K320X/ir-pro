@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Compact the transmitter list with distinct headers, inline model names and one row per remote. Keep device actions within reach on narrow screens.
+- Compact and center the transmitter list with distinct headers, inline model names and one row per remote. Keep the menu close to each name on desktop and use the available width on mobile.
+- Preview and save icon colors for transmitters and remotes. Give each transmitter a soft header tint or match it to its icon. Existing installations retain the theme color and neutral headers until customized.
 
 ## 1.5.0
 

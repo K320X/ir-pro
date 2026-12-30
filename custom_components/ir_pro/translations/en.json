@@ -120,6 +120,9 @@
     "device_icon": {
       "message": "The device icon is invalid."
     },
+    "appearance_color": {
+      "message": "The selected color is invalid."
+    },
     "function_style": {
       "message": "The function icon or color is invalid."
     },

@@ -1,13 +1,16 @@
 // Theme and template for the Home Assistant IR Pro panel.
 const emitterStyles = `
+.emitters-head,.emitter-list{max-width:592px;margin-inline:auto}
 .emitters-head{margin-bottom:14px;align-items:center;gap:10px;flex-wrap:wrap}
 .emitters-head h1{margin:0}
 .emitters-head .btn{min-height:44px}
 .emitter-list{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 .emitter-card{--trunk:26px;--edge:8px;--branch:color-mix(in srgb,var(--ink) 17%,var(--surface));border:1px solid var(--line);border-radius:13px;background:var(--surface);overflow:hidden}
-.emitter-header{display:flex;align-items:center;gap:8px;min-height:48px;padding-inline:calc(var(--trunk) - 11px) var(--edge);background:color-mix(in srgb,var(--ink) 8%,var(--surface));border-bottom:1px solid var(--line)}
+.emitter-header{display:flex;align-items:center;gap:8px;min-height:48px;padding-inline:calc(var(--trunk,26px) - 11px) var(--edge,8px);background:var(--row-fill);border-bottom:1px solid var(--line)}
+.emitter-preview{margin-bottom:16px}
+.emitter-preview .emitter-header{border-radius:10px;border:1px solid var(--line)}
 .emitter-title{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
-.emitter-title>svg{flex:none;color:var(--accent);width:22px;height:22px}
+.emitter-title>svg{flex:none;color:var(--tone);width:22px;height:22px}
 .emitter-identity{display:flex;align-items:baseline;gap:1px 10px;flex-wrap:wrap;min-width:0;padding-block:5px;overflow-wrap:anywhere}
 .emitter-identity h2{font-size:16px}
 .device-actions{display:flex;align-items:center;flex:none;gap:4px}
@@ -23,8 +26,38 @@ const emitterStyles = `
 .device-item::after{top:50%;width:16px;border-top:1px solid var(--branch)}
 .device-open{display:flex;align-items:center;gap:10px;flex:1;min-width:0;min-height:46px;padding:7px 8px;padding-inline-start:calc(var(--trunk) + 16px);border:0;background:transparent;color:inherit;text-align:start}
 .device-open strong{font-size:15px;font-weight:500;overflow-wrap:anywhere}
-.device-icon{width:30px;height:30px;flex:none;border-radius:9px;display:grid;place-items:center;background:var(--accent-fill);color:var(--accent)}
-.device-icon svg{width:19px;height:19px}
+.modal-options.device-menu{grid-template-columns:repeat(2,minmax(0,1fr))}
+.device-menu .option{min-height:84px;gap:7px;padding:12px 8px;overflow-wrap:anywhere}
+[data-tone=blue]{--hue:#1496ff}
+[data-tone=violet]{--hue:#9061ff}
+[data-tone=pink]{--hue:#ff5099}
+[data-tone=coral]{--hue:#ff5035}
+[data-tone=amber]{--hue:#ffac0d}
+[data-tone=lime]{--hue:#9ed414}
+[data-tone=green]{--hue:#1ac36c}
+[data-tone]{--tone:color-mix(in srgb,var(--hue,var(--accent)) 68%,var(--ink));--neutral:color-mix(in srgb,var(--ink) 8%,var(--surface));--row-fill:color-mix(in srgb,var(--tone) 13%,var(--neutral))}
+[data-tone=theme]{--tone:var(--accent)}
+[data-tone=neutral]{--row-fill:var(--neutral)}
+.device-icon,.device-appearance .ir-icon-picker-trigger .ir-icon-preview{width:30px;height:30px;flex:none;border-radius:9px;display:grid;place-items:center;color:var(--tone);background:color-mix(in srgb,currentColor 16%,var(--surface))}
+.device-icon svg,.device-appearance .ir-icon-picker-trigger .ir-icon-preview svg{width:19px;height:19px}
+.device-appearance{margin-bottom:16px}
+.device-appearance .ir-icon-picker-trigger{height:auto;padding:8px 12px 8px 9px}
+.device-appearance .ir-icon-selected-label{white-space:normal;overflow-wrap:anywhere}
+.color-palette{min-width:0;margin:0;padding:4px 0 0;border:0;font-size:13px;color:var(--muted)}
+.color-palette+.color-palette{margin-top:12px}
+.color-palette legend{width:100%;padding:0}
+.tone-name{float:inline-end;color:var(--ink);font-weight:500}
+.swatches{display:grid;grid-template-columns:repeat(8,minmax(0,1fr))}
+.color-palette label{display:grid;place-items:center;position:relative;min-height:44px;cursor:pointer}
+.color-palette input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.swatches label span{width:26px;height:26px;border-radius:50%;background:var(--tone)}
+#rowColor .swatches span{border-radius:8px;background:var(--row-fill);border:1px solid color-mix(in srgb,var(--tone) 45%,var(--row-fill))}
+.swatches input:checked+span{outline:2px solid var(--tone);outline-offset:3px}
+.tone-options{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:5px}
+.tone-options label>span{display:grid;place-items:center;width:100%;height:100%;border-radius:9px;background:var(--control);border:1px solid var(--line);color:var(--ink)}
+.tone-options input:checked+span{border-color:var(--accent);background:var(--accent-fill)}
+:host([data-input-modality="keyboard"]) .color-palette input:focus-visible+span{outline:2px solid var(--ink);outline-offset:3px}
+@media(max-width:370px){.swatches{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(hover:hover){.device-open:hover{background:color-mix(in srgb,var(--accent) 6%,transparent)}}
 @container(max-width:500px){
   .emitters-head{margin-bottom:10px}

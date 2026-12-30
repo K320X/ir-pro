@@ -78,6 +78,7 @@ export function importModel(wire,selected='') {
     for(const device of emitter.devices||[]) {
       const metadata=device.studio||{};
       const result={...(metadata.limits?{limits:clone(metadata.limits)}:{}),...(metadata.guide?{guide:clone(metadata.guide)}:{}),id:device.id,name:device.name,icon:device.icon||'remote',type:metadata.type||'simple',state:{power:false,mode:'cool',temperature:24,fan:'auto',swing:'off',...metadata.state},rows:clone(metadata.rows||[]),savedStates:clone(metadata.savedStates||[]),_functions:clone(device.functions||[])};
+      if(device.iconColor)result.iconColor=device.iconColor;
       const canonical=new Map(result._functions.map(fn=>[fn.key,fn]));
       if(!result.rows.length) {
         const buttons=new Map(result._functions.map(fn=>[fn.key,{id:fn.key,name:fn.name,showName:fn.showName!==false,icon:fn.icon||'remote',color:fn.color||'#56c4ed',type:fn.type==='switch'?'dual':'button',action:'learned',...(fn.type==='switch'?{actions:[{name:'Apagado',icon:fn.icon||'power-off',color:fn.color||'#ff8b80',showName:fn.showName!==false,action:'learned'},{name:'Encendido',icon:fn.icon||'power',color:fn.color||'#6cd9a2',showName:fn.showName!==false,action:'learned'}]}:{})}]));
@@ -106,7 +107,10 @@ export function importModel(wire,selected='') {
   return model;
 }
 export function exportModel(model) {
-  return {version:2,emitters:model.emitters.map(emitter=>({id:emitter.id,sourceId:emitter.sourceId,...(emitter.receiverId!==undefined?{receiverId:emitter.receiverId}:{}),name:emitter.name,model:emitter.model||'',devices:emitter.devices.map(device=>{
+  return {version:2,emitters:model.emitters.map(emitter=>({id:emitter.id,sourceId:emitter.sourceId,
+    ...(emitter.receiverId!==undefined?{receiverId:emitter.receiverId}:{}),
+    ...(emitter.iconColor?{iconColor:emitter.iconColor}:{}),...(emitter.rowColor?{rowColor:emitter.rowColor}:{}),
+    name:emitter.name,model:emitter.model||'',devices:emitter.devices.map(device=>{
     const previous=new Map((device._functions||[]).map(fn=>[fn.key,fn]));
     const functions=[],seen=new Set();
     const add=(node,type,refs)=>{
@@ -127,7 +131,7 @@ export function exportModel(model) {
     // visible placement is independently described by studio rows.
     for(const fn of functions)if(!placed.has(fn.key)){placed.add(fn.key);layoutRows.push({id:'layout-'+fn.key,columns:1,height:2,cells:[fn.key]});}
     if(!layoutRows.length)layoutRows.push({id:'layout-'+device.id,columns:1,height:2,cells:[null]});
-    return {id:device.id,name:device.name,icon:device.icon,functions,studio,layout:{heightScale:'square-at-two',rows:layoutRows}};
+    return {id:device.id,name:device.name,icon:device.icon,...(device.iconColor?{iconColor:device.iconColor}:{}),functions,studio,layout:{heightScale:'square-at-two',rows:layoutRows}};
   })}))};
 }
 export function reconcileCanonical(model,wire,requested) {
